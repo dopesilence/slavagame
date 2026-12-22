@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-device="pc">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>САПСАН: КРЫША — 2D векторная анимация / игра</title>
 <meta name="description" content="Интерактивная 2D векторная анимация: скоростной поезд «Сапсан» едет вправо, на крыше — два человека в чёрном в вязаных балаклавах (один снимает на камеру, второй держится за крышу) и квадроцикл BRP DS 450 на задних колёсах. Ползунок скорости, время суток, пауза.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -24,12 +24,13 @@
           <span class="hud-v" id="hudSpeed">0</span><span class="hud-u">км/ч</span>
         </div>
         <div class="grip" title="Захват: сколько сил осталось у висельника">
-          <span class="grip-k">ХВАТ</span>
+          <span class="grip-k" id="gripLabel">ХВАТ</span>
           <span class="grip-bar"><i id="gripFill"></i></span>
         </div>
       </div>
       <div class="tags">
         <span class="tag" id="tagMode">АНИМАЦИЯ</span>
+        <span class="tag tag-game" id="tagGame">САПСАН</span>
         <span class="tag tag-rec" id="tagRec" hidden>● REC</span>
         <span class="tag tag-warn" id="tagWarn" hidden>МАКСИМУМ</span>
       </div>
@@ -44,6 +45,9 @@
       <button id="btnSound" class="icon-btn" type="button" aria-label="Звук" aria-pressed="false" title="Ветер (S)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M17 8c1.6 1.4 1.6 6.6 0 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
+      <button id="btnMenu" class="icon-btn" type="button" aria-label="Меню игр" title="Выбор игры (Esc)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="2" fill="currentColor"/><rect x="3.5" y="13" width="17" height="7" rx="2" fill="currentColor"/></svg>
+      </button>
       <button id="btnFull" class="icon-btn" type="button" aria-label="Полный экран" title="Полный экран (F)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
@@ -57,25 +61,94 @@
     </div>
 
     <!-- overlays -->
-    <div class="overlay" id="overlayStart">
-      <div class="card">
-        <p class="kicker">2D векторная анимация · SVG · без изображений</p>
-        <h1>САПСАН<span>:</span> КРЫША</h1>
-        <p class="lead">Поезд мчится <b>вправо</b>. На крыше — два человека во всём чёрном
-          в вязаных балаклавах с прорезью для глаз, оба смотрят <b>влево</b>, против хода:
-          один сидит и снимает на камеру, второй держится за крышевой дефлектор.
-          Рядом — квадроцикл <b>BRP DS&nbsp;450</b> на задних колёсах, райдер стоит и смотрит <b>вправо</b>.
-          На максимальной скорости <b>160 км/ч</b> обоих срывает и они улетают влево.</p>
+    <div class="overlay" id="overlayMenu">
+      <div class="menu">
+        <p class="kicker">2D векторная анимация · SVG · без единой картинки</p>
+        <h1 class="menu-title">САПСАН<span>:</span> КРЫША <em>&amp;</em> BRP DS&nbsp;450</h1>
+        <p class="lead">Выбери игру — сцены переключаются на лету.</p>
+
+        <div class="games" id="gameCards" role="group" aria-label="Выбор игры">
+          <button class="gcard is-active" data-game="train" type="button" aria-pressed="true">
+            <svg class="gart" viewBox="0 0 160 84" aria-hidden="true">
+              <rect x="0" y="0" width="160" height="84" rx="10" fill="#1b3d5f"/>
+              <circle cx="132" cy="20" r="11" fill="#ffe9a8" opacity=".85"/>
+              <path d="M4 64 C4 52 14 46 28 46 L136 46 C148 46 156 51 156 60 L156 66 L4 66 Z" fill="#eef3f8"/>
+              <rect x="4" y="66" width="152" height="5" fill="#2a72b0"/>
+              <rect x="4" y="71" width="152" height="4" fill="#d81f37"/>
+              <rect x="26" y="51" width="24" height="11" rx="3" fill="#2a4459"/>
+              <g transform="translate(58 46)">
+                <rect x="-7" y="-14" width="15" height="15" rx="5" fill="#0e1217"/>
+                <circle cx="0" cy="-21" r="8.5" fill="#0e1217"/>
+                <ellipse cx="-4.5" cy="-21.5" rx="3.6" ry="1.5" fill="#e8c9a6"/>
+                <path d="M-4 -12 L-14 -7" stroke="#0e1217" stroke-width="4" stroke-linecap="round"/>
+              </g>
+              <g transform="translate(88 46)">
+                <rect x="-7" y="-13" width="15" height="14" rx="5" fill="#0e1217"/>
+                <circle cx="0" cy="-20" r="8" fill="#0e1217"/>
+                <ellipse cx="-4.5" cy="-20.5" rx="3.4" ry="1.4" fill="#e8c9a6"/>
+                <rect x="-16" y="-20" width="11" height="6" rx="2" fill="#22282f"/>
+              </g>
+              <g transform="translate(126 46) rotate(-20)">
+                <path d="M-16 -4 L6 -10 L14 -4 L-12 0 Z" fill="#d8351d"/>
+                <circle cx="-8" cy="2" r="6" fill="#101418"/><circle cx="-8" cy="2" r="2.4" fill="#d8351d"/>
+                <circle cx="10" cy="-2" r="6" fill="#101418"/><circle cx="10" cy="-2" r="2.4" fill="#d8351d"/>
+              </g>
+            </svg>
+            <b>САПСАН: КРЫША</b>
+            <small>Поезд мчится <b>вправо</b>. На крыше — два человека во всём чёрном, в вязаных
+              балаклавах с прорезью для глаз, оба смотрят <b>влево</b>: один сидит и снимает на камеру,
+              второй держится за крышу. На <b>160 км/ч</b> его срывает и уносит влево.</small>
+          </button>
+
+          <button class="gcard" data-game="quad" type="button" aria-pressed="false">
+            <svg class="gart" viewBox="0 0 160 84" aria-hidden="true">
+              <rect x="0" y="0" width="160" height="84" rx="10" fill="#20303f"/>
+              <path d="M0 62 L160 62 L160 84 L0 84 Z" fill="#4a5058"/>
+              <path d="M0 62 L160 62" stroke="#9aa5b1" stroke-width="2"/>
+              <g transform="translate(84 62) rotate(-26)">
+                <path d="M-30 -16 C-28 -38 -4 -46 26 -42 C46 -39 58 -30 62 -14 L52 -4 L-26 -4 Z" fill="#d8351d"/>
+                <path d="M-26 -8 L58 -8 L56 0 L-26 0 Z" fill="#a82a18"/>
+                <circle cx="-16" cy="0" r="18" fill="#101418"/>
+                <circle cx="-16" cy="0" r="7" fill="#d8351d"/>
+                <circle cx="40" cy="0" r="18" fill="#101418"/>
+                <circle cx="40" cy="0" r="7" fill="#d8351d"/>
+              </g>
+              <g transform="translate(66 22) rotate(-14)">
+                <rect x="-6" y="-2" width="13" height="20" rx="5" fill="#0e1217"/>
+                <circle cx="0" cy="-9" r="8.5" fill="#0e1217"/>
+                <ellipse cx="4.5" cy="-9.5" rx="3.4" ry="1.5" fill="#e8c9a6"/>
+                <path d="M4 4 L18 0 M4 8 L16 10" stroke="#0e1217" stroke-width="4.5" stroke-linecap="round"/>
+              </g>
+            </svg>
+            <b>BRP DS 450</b>
+            <small>Квадроцикл едет <b>вправо</b> на <b>задних колёсах</b>, райдер стоит на деке
+              и смотрит <b>вправо</b>, по ходу движения. На <b>160 км/ч</b> его срывает,
+              и ветер уносит <b>влево</b>.</small>
+          </button>
+        </div>
+
+        <div class="device">
+          <span class="device-label">Управление</span>
+          <div class="seg" id="deviceSeg" role="group" aria-label="Выбор устройства">
+            <button type="button" data-device="pc">🖥 <span class="seg-full">ПК — клавиатура</span><span class="seg-short">ПК</span></button>
+            <button type="button" data-device="mobile">📱 <span class="seg-full">Мобила — тач</span><span class="seg-short">Тач</span></button>
+          </div>
+        </div>
+
         <div class="card-actions">
           <button class="btn btn-primary" id="btnPlayGame" type="button">▶ Играть</button>
           <button class="btn" id="btnPlayAnim" type="button">Смотреть анимацию</button>
         </div>
-        <ul class="keys">
-          <li><kbd>Space</kbd> / <kbd>ДЕРЖИСЬ</kbd> — вцепиться в крышу</li>
-          <li><kbd>↑↓</kbd> или ползунок — скорость поезда</li>
-          <li>второй ползунок — скорость BRP&nbsp;DS&nbsp;450 (срывает райдера на 160)</li>
-          <li><kbd>P</kbd> — пауза · <kbd>C</kbd> — камера · <kbd>S</kbd> — звук</li>
+
+        <ul class="keys" id="keysHint">
+          <li><kbd>Space</kbd> / <kbd>ДЕРЖИСЬ!</kbd> — держаться</li>
+          <li><kbd>↑</kbd><kbd>↓</kbd> или ползунок — скорость</li>
+          <li><kbd>P</kbd> — пауза · <kbd>C</kbd> — камера · <kbd>S</kbd> — звук · <kbd>R</kbd> — на крышу</li>
         </ul>
+        <p class="keys keys-touch" id="keysTouch">
+          Всё управление — пальцем: ползунок скорости, кнопка <b>ДЕРЖИСЬ!</b> и большая
+          кнопка паузы в углу. Меню — кнопка ☰ рядом с паузой.
+        </p>
       </div>
     </div>
 
