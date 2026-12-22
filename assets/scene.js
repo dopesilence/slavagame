@@ -147,8 +147,8 @@
       field: '#131f3c', ground: '#0f1830', groundDark: '#0a1122',
       pole: '#182236', wire: '#263a55',
       tie: '#141a26', ballast: '#242e40', rail: '#54708c',
-      body: '#c8d5e4', bodyShade: '#7d8fa6', band: '#0a1424', stripe: '#8c1c2e',
-      stripe2: '#1e4c7c', glass: '#08111c', glassLit: '#ffd27a', skirt: '#131b26',
+      body: '#93a3b8', bodyShade: '#5b6b80', band: '#0a1424', stripe: '#7a1a2a',
+      stripe2: '#1b3f66', glass: '#08111c', glassLit: '#ffd27a', skirt: '#101722',
       metal: '#39485c', shadow: '#03060c', shadowOp: 0.5,
       figure: '#070a10', figureBack: '#0f151e', figureEdge: '#5f92c4', rim: '#a8d8ff', rimOp: 0.75,
       skin: '#c9a785', headband: '#151c26',
@@ -746,9 +746,9 @@
         kneeN: P(-16, -46), footN: P(-38, -6),
         elbowF: P(shF.x - 32, shF.y + 22), handF: P(shF.x - 58, shF.y + 8),
         elbowN: P(shF.x - 22, shF.y + 38), handN: P(shF.x - 54, shF.y + 28),
-        tail: cloth(P(hip.x + 20, hip.y - 26), 30 + sn * 62, 9 + sn * 22, t, 0.8, 1),
-        scarf: cloth(P(chest.x - 6, chest.y + 6), 46 + sn * 96, 11 + sn * 28, t, 2.1, -1),
-        knot: cloth(P(head.x + 28, head.y - 14), 18 + sn * 42, 8 + sn * 18, t, 1.4, 1),
+        tail: cloth(P(hip.x + 18, hip.y - 24), 24 + sn * 44, 7 + sn * 16, t, 0.8, 1),
+        scarf: cloth(P(chest.x - 6, chest.y + 6), 30 + sn * 62, 9 + sn * 20, t, 2.1, -1),
+        knot: cloth(P(head.x + 24, head.y - 12), 13 + sn * 26, 7 + sn * 13, t, 1.4, 1),
         acc: 'translate(' + (shF.x - 66) + ',' + (shF.y + 6 + Math.sin(t * 27) * shake * 0.6) + ') rotate(' + (-4 - sn * 5).toFixed(1) + ')'
       };
       applyPose(st, pose, 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') scale(' + FS + ',' + FS + ')');
@@ -785,16 +785,16 @@
       var tt = clamp(Math.pow(sn, 1.5) * 0.72 + slack * 0.4, 0, 1);
       var flap = Math.sin(t * (6 + sn * 16)) * (1.5 + sn * 8);
       var f2 = Math.sin(t * (8 + sn * 19) + 1.6) * (1 + sn * 7);
-      /* calm: crouched on the vent, both hands gripping its corner, feet on the housing */
+      /* calm: crouched on the vent housing, both hands gripping its top corner, facing LEFT */
       var up = {
-        sh: P(ax - 18, ay - 22), hip: P(ax + 6, ay - 6), head: P(ax - 34, ay - 56),
-        kF: P(ax - 6, ay - 16), fF: P(ax - 24, ay - 2), kN: P(ax + 18, ay - 8), fN: P(ax + 2, ay + 2)
+        sh: P(ax - 26, ay - 58), hip: P(ax - 2, ay - 26), head: P(ax - 42, ay - 92),
+        kF: P(ax - 16, ay - 10), fF: P(ax - 32, ay + 2), kN: P(ax + 18, ay - 12), fN: P(ax + 2, ay + 2)
       };
       /* blown flat: dragged to the LEFT, body stretched over the vent, legs lifted by the wind */
       var flat = {
-        sh: P(ax - 62, ay - 20), hip: P(ax - 142, ay - 8 + flap * 0.25), head: P(ax - 96, ay - 38),
-        kF: P(ax - 206, ay - 14), fF: P(ax - 274, ay - 30 + flap),
-        kN: P(ax - 190, ay - 2), fN: P(ax - 258, ay - 16 + f2)
+        sh: P(ax - 58, ay - 34), hip: P(ax - 132, ay - 26 + flap * 0.25), head: P(ax - 94, ay - 56),
+        kF: P(ax - 198, ay - 24), fF: P(ax - 266, ay - 42 + flap),
+        kN: P(ax - 184, ay - 10), fN: P(ax - 250, ay - 26 + f2)
       };
       var chest = mixp(up.sh, flat.sh, tt), hip = mixp(up.hip, flat.hip, tt), head = mixp(up.head, flat.head, tt);
       var R = function (q) { return P(q.x - ax, q.y - ay); };      /* anchor-relative */
@@ -806,9 +806,9 @@
         kneeN: R(mixp(up.kN, flat.kN, tt)), footN: R(mixp(up.fN, flat.fN, tt)),
         handF: P(0, 0), elbowF: P((cR.x) / 2 + 5, (cR.y) / 2 - 12 + flap * 0.4),
         handN: P(-11, 8), elbowN: P(cR.x / 2 - 7, cR.y / 2 + 6),
-        tail: cloth(P(hR.x + 4, hR.y + 10), 32 + sn * 62, 9 + sn * 24, t, 1.1, -1),
-        scarf: cloth(P(cR.x - 10, cR.y + 12), 48 + sn * 104, 13 + sn * 30, t, 2.6, -1),
-        knot: cloth(P(hdR.x + 22, hdR.y - 16), 16 + sn * 42, 9 + sn * 20, t, 0.5, -1)
+        tail: cloth(P(hR.x + 6, hR.y + 8), 26 + sn * 44, 7 + sn * 18, t, 1.1, -1),
+        scarf: cloth(P(cR.x - 8, cR.y + 10), 30 + sn * 62, 10 + sn * 20, t, 2.6, -1),
+        knot: cloth(P(hdR.x + 18, hdR.y - 14), 12 + sn * 26, 7 + sn * 14, t, 0.5, -1)
       };
       applyPose(st, pose, 'translate(' + ax + ',' + ay + ') scale(' + FS + ',' + FS + ')');
     }
@@ -836,9 +836,9 @@
         kneeN: P(18, -42), footN: P(24, -4),
         elbowF: P(-44, -150 + sway), handF: P(-72, -162 + sway * 1.6),
         elbowN: P(34, -148), handN: P(66, -160 - sway),
-        tail: cloth(P(4, -86), 34 + qn2 * 72, 11 + qn2 * 26, t, 0.7, 1),
-        scarf: cloth(P(15, -152), 52 + qn2 * 112, 13 + qn2 * 34, t, 2.2, 1),
-        knot: cloth(P(30, -186), 18 + qn2 * 46, 9 + qn2 * 22, t, 1.6, 1)
+        tail: cloth(P(4, -86), 28 + qn2 * 54, 9 + qn2 * 20, t, 0.7, 1),
+        scarf: cloth(P(14, -150), 34 + qn2 * 70, 10 + qn2 * 22, t, 2.2, 1),
+        knot: cloth(P(26, -184), 13 + qn2 * 28, 7 + qn2 * 15, t, 1.6, 1)
       };
       /* mirrored (scale -1) so the figure faces +x = the direction of travel;
          local cloth streaming toward +x therefore reads as streaming to the LEFT on screen */
@@ -857,9 +857,9 @@
         kneeN: P(-30, 42 - f2 * 12), footN: P(-64, 44 - f2 * 20),
         elbowF: P(-40, -80 + f2 * 14), handF: P(-66, -104 + f2 * 22),
         elbowN: P(24, -74 - f1 * 12), handN: P(52, -92 - f1 * 18),
-        tail: cloth(P(-6, -30), 60, 16, t, a.phase, -1),
-        scarf: cloth(P(-12, -84), 78, 20, t, a.phase + 1.2, -1),
-        knot: cloth(P(20, -112), 34, 12, t, a.phase + 2, 1)
+        tail: cloth(P(-6, -30), 46, 13, t, a.phase, -1),
+        scarf: cloth(P(-12, -84), 58, 15, t, a.phase + 1.2, -1),
+        knot: cloth(P(20, -112), 26, 10, t, a.phase + 2, 1)
       };
       applyPose(st, pose, 'translate(' + a.x.toFixed(1) + ',' + a.y.toFixed(1) + ') rotate(' + a.rot.toFixed(1) + ')' +
         ' scale(' + (a.face === 'r' ? -FS : FS) + ',' + FS + ')');
