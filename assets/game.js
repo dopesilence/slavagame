@@ -1,8 +1,16 @@
 /*
- * САПСАН: КРЫША — game loop, controls, scoring.
- * Modes: "anim" (pure interactive animation, slider drives the train)
- *        "game" (risk/reward: push to 160 km/h for a multiplier, but at the limit
- *                the wind rips the guys off the roof — 3 lives, best score saved locally)
+ * САПСАН: КРЫША / BRP DS 450 — game loop, controls, scoring.
+ *
+ * Две игры в одном приложении (выбор на стартовом экране):
+ *   • "train" — «Сапсан: Крыша»: поезд едет вправо, на крыше оператор с камерой
+ *     и висельник (оба в чёрных балаклавах, оба смотрят влево).
+ *   • "quad"  — «BRP DS 450»: квадрик на задних колёсах, райдер стоит на деке
+ *     и смотрит вправо; на 160 км/ч его срывает и уносит влево.
+ *
+ * Режимы: "anim" (интерактивная анимация, скорость задаёт ползунок)
+ *         "game" (очки, множитель, шкала хвата/баланса, 3 жизни, рекорд).
+ *
+ * Управление адаптируется под ПК или мобилу (device: 'pc' | 'mobile').
  */
 (function (global) {
   'use strict';
@@ -12,8 +20,22 @@
   var G = Scene.G;
 
   var MAX_SPEED = 160;      /* км/ч — предельная скорость: на ней срывает с крыши */
-  var PX_PER_KMH = 9;       /* scale: how fast the world scrolls per км/ч        */
+  var PX_PER_KMH = 9;       /* насколько быстро мир уезжает на 1 км/ч */
   var LIVES = 3;
+
+  /* ------------------------------------------------------------- реестр игр */
+  var GAMES = {
+    train: {
+      id: 'train', title: 'САПСАН', sub: 'Сапсан: Крыша',
+      create: Scene.createStage, trainSpeed: true, hero: 'grip',
+      reset: 'На крышу'
+    },
+    quad: {
+      id: 'quad', title: 'BRP DS 450', sub: 'BRP DS 450',
+      create: Scene.createQuadStage, trainSpeed: false, hero: 'quad',
+      reset: 'На квадрик'
+    }
+  };
 
   /* --------------------------------------------------------------- dom refs */
   var $ = function (id) { return doc.getElementById(id); };
@@ -23,22 +45,25 @@
   var elScore = $('hudScore'), elDist = $('hudDist'), elBest = $('hudBest'), elLives = $('hudLives');
   var elQuadSpeed = $('quadSpeed'), elQuadSpeedOut = $('quadSpeedOut'), elQuadTag = $('quadTag');
   var btnQuadLink = $('btnQuadLink');
-  var tagMode = $('tagMode'), tagRec = $('tagRec'), tagWarn = $('tagWarn');
-  var ovStart = $('overlayStart'), ovPause = $('overlayPause'), ovOver = $('overlayOver');
+  var tagMode = $('tagMode'), tagGame = $('tagGame'), tagRec = $('tagRec'), tagWarn = $('tagWarn');
+  var ovMenu = $('overlayMenu'), ovPause = $('overlayPause'), ovOver = $('overlayOver');
   var btnPause = $('btnPause'), icPause = $('icPause');
+  var btnMenu = $('btnMenu'), btnGrip = $('btnGrip'), btnCam = $('btnCam');
+  var elGripLabel = $('gripLabel');
+  var btnRespawn = $('btnRespawn'), btnMode = $('btnMode');
+  var keysHint = $('keysHint');
 
   /* ------------------------------------------------------------------ state */
   var S = {
+    game: 'train',
     mode: 'anim',
     started: false,
     paused: false,
+    device: 'pc',
     time: 0,
     dt: 0.016,
     speed: 0,
-    target: 120,
-    quadSpeed: 0,          /* текущая скорость BRP DS 450, км/ч */
-    quadTarget: 120,       /* заданная ползунком */
-    quadLink: true,        /* едет ли квадрик со скоростью поезда */
+    target: 0,
     maxSpeed: MAX_SPEED,
     worldX: 0,
     wheelAngle: 0,
@@ -51,6 +76,9 @@
     gripMeter: 1,
     gripFailAt: 0,
     tod: 'day',
+    quadSpeed: 0,           /* текущая скорость BRP DS 450, км/ч */
+    quadTarget: 0,          /* заданная ползунком */
+    quadLink: true,         /* едет ли квадрик следом за поездом */
     grip: { actor: { mode: 'hold', x: 0, y: 0, vx: 0, vy: 0, rot: 0, vr: 0, phase: 0, face: 'l' } },
     quad: { actor: { mode: 'ride', x: 0, y: 0, vx: 0, vy: 0, rot: 0, vr: 0, phase: 2, face: 'r' } },
     respawn: [],
@@ -58,8 +86,16 @@
     hiSpeedTimer: 0
   };
 
-  var scene = Scene.createStage(svg);
-  scene.applyPalette(Scene.PALETTE[S.tod]);
+  var scene = null;
+
+  /* --------------------------------------------------------- сборка сцены */
+  function buildScene(id) {
+    var g = GAMES[id];
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    scene = g.create(svg);
+    scene.applyPalette(Scene.PALETTE[S.tod]);
+  }
+  buildScene(S.game);
 
   /* -------------------------------------------------------------- toasts */
   var toastBox = doc.createElement('div');
@@ -82,29 +118,28 @@
     elSpeed.classList.toggle('hot', pct > 85);
     elSpeedOut.classList.toggle('hot', pct > 85);
   }
-  function readSlider() {
-    S.target = Math.max(0, Math.min(MAX_SPEED, parseFloat(elSpeed.value) || 0));
-    setSliderFill();
-  }
-  elSpeed.addEventListener('input', readSlider);
-
-  function readQuadSlider() {
-    S.quadTarget = Math.max(0, Math.min(MAX_SPEED, parseFloat(elQuadSpeed.value) || 0));
-    setQuadFill();
-    if (!S.quadLink) S.quadSpeed = S.quadTarget;
-  }
   function setQuadFill() {
     var pct = (S.quadTarget / MAX_SPEED) * 100;
     elQuadSpeed.style.setProperty('--fill', pct.toFixed(1) + '%');
     elQuadSpeed.classList.toggle('hot', pct > 85);
     elQuadSpeedOut.classList.toggle('hot', pct > 85);
   }
+  function readSlider() {
+    S.target = Math.max(0, Math.min(MAX_SPEED, parseFloat(elSpeed.value) || 0));
+    setSliderFill();
+  }
+  function readQuadSlider() {
+    S.quadTarget = Math.max(0, Math.min(MAX_SPEED, parseFloat(elQuadSpeed.value) || 0));
+    if (S.game === 'quad') { S.target = S.quadTarget; setSliderFill(); }
+    setQuadFill();
+  }
+  elSpeed.addEventListener('input', readSlider);
   elQuadSpeed.addEventListener('input', function () {
     /* ручное движение ползунка отключает связь с поездом */
-    S.quadLink = false;
-    setQuadLinkChip();
+    if (S.game === 'train') { S.quadLink = false; setQuadLinkChip(); }
     readQuadSlider();
   });
+
   function setQuadLinkChip() {
     btnQuadLink.setAttribute('aria-pressed', String(S.quadLink));
     btnQuadLink.textContent = S.quadLink ? '⟳ следом за поездом' : '⟳ отдельно от поезда';
@@ -132,34 +167,102 @@
   }
   setTod(S.tod);
 
-  /* pause in the corner */
+  /* --------------------------------------------------------- выбор игры/устройства */
+  function selectGame(id) {
+    if (!GAMES[id] || id === S.game) return;
+    S.game = id;
+    buildScene(id);
+    applyGameUi();
+    resetActors(true);
+    S.speed = 0; S.target = 0; S.quadSpeed = 0; S.quadTarget = 0;
+    elSpeed.value = 0; elQuadSpeed.value = 0;
+    setSliderFill(); setQuadFill();
+    S.gripMeter = 1;
+  }
+  function applyGameUi() {
+    var g = GAMES[S.game];
+    doc.body.setAttribute('data-game', S.game);
+    tagGame.textContent = g.title;
+    btnRespawn.textContent = g.reset;
+    btnCam.hidden = (S.game === 'quad');
+    elGripLabel.textContent = (S.game === 'quad') ? 'БАЛАНС' : 'ХВАТ';
+    /* в квадроцикле ползунок скорости — главный, «скорость поезда» прячем */
+    elSpeed.closest('.ctl-speed').hidden = !g.trainSpeed;
+    btnQuadLink.hidden = (S.game === 'quad');
+    elQuadSpeed.closest('.ctl-quad').classList.toggle('ctl-main', S.game === 'quad');
+    Array.prototype.forEach.call(doc.querySelectorAll('.gcard'), function (c) {
+      c.classList.toggle('is-active', c.dataset.game === S.game);
+      c.setAttribute('aria-pressed', String(c.dataset.game === S.game));
+    });
+  }
+  function setDevice(d) {
+    S.device = (d === 'mobile') ? 'mobile' : 'pc';
+    doc.documentElement.setAttribute('data-device', S.device);
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-device]'), function (b) {
+      if (b.tagName === 'BUTTON') b.classList.toggle('is-active', b.dataset.device === S.device);
+    });
+    applyLayout();
+    try { localStorage.setItem('slavagame.device', S.device); } catch (e) {}
+  }
+  /* компактная раскладка включается по выбору пользователя ИЛИ по узкому экрану */
+  function applyLayout() {
+    var narrow = (global.innerWidth || 1200) < 900;
+    doc.documentElement.classList.toggle('mobile-layout', S.device === 'mobile' || narrow);
+    doc.documentElement.classList.toggle('desktop-layout', !(S.device === 'mobile' || narrow));
+  }
+  global.addEventListener('resize', applyLayout);
+  Array.prototype.forEach.call(doc.querySelectorAll('button[data-device]'), function (b) {
+    b.addEventListener('click', function () { setDevice(b.dataset.device); });
+  });
+  try {
+    var savedDev = localStorage.getItem('slavagame.device');
+    setDevice(savedDev || ((global.matchMedia && global.matchMedia('(pointer: coarse)').matches) ? 'mobile' : 'pc'));
+  } catch (e) { setDevice('pc'); }
+
+  /* ---------------------------------------------------------- пауза/меню */
+  function syncPauseBtn() {
+    btnPause.setAttribute('aria-pressed', String(S.paused));
+    btnPause.setAttribute('aria-label', S.paused ? 'Продолжить' : 'Пауза');
+    icPause.setAttribute('d', S.paused ? 'M8 5l11 7-11 7z' : 'M8 5h3v14H8zM13 5h3v14h-3z');
+  }
   function setPaused(p) {
     S.paused = p;
-    btnPause.setAttribute('aria-pressed', String(p));
-    btnPause.setAttribute('aria-label', p ? 'Продолжить' : 'Пауза');
-    icPause.setAttribute('d', p ? 'M8 5l11 7-11 7z' : 'M8 5h3v14H8zM13 5h3v14h-3z');
-    show(ovPause, p && S.started && !S.over);
+    syncPauseBtn();
+    show(ovPause, p && S.started && !S.over && !menuOpen);
     if (audio.on) audio.wind(p ? 0 : Math.min(1, S.speed / MAX_SPEED));
   }
   btnPause.addEventListener('click', function () { setPaused(!S.paused); });
 
-  $('btnGrip').addEventListener('pointerdown', function (e) { e.preventDefault(); grab(true); this.classList.add('armed'); });
+  var menuOpen = true;
+  function setMenu(open) {
+    menuOpen = open;
+    show(ovMenu, open);
+    show(ovPause, false);
+    if (open) { S.paused = true; S.started = false; syncPauseBtn(); }
+    else { setPaused(false); }
+  }
+  btnMenu.addEventListener('click', function () { setMenu(true); });
+
+  btnGrip.addEventListener('pointerdown', function (e) { e.preventDefault(); grab(true); this.classList.add('armed'); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-    $('btnGrip').addEventListener(ev, function () { grab(false); this.classList.remove('armed'); });
+    btnGrip.addEventListener(ev, function () { grab(false); this.classList.remove('armed'); });
   });
-  $('btnCam').addEventListener('click', toggleRec);
-  $('btnRespawn').addEventListener('click', function () { resetActors(true); toast('Оба на крыше'); });
-  $('btnMode').addEventListener('click', function () { S.mode === 'game' ? toAnim() : toGame(); });
-  $('btnPlayGame').addEventListener('click', function () { toGame(); });
-  $('btnPlayAnim').addEventListener('click', function () { toAnim(); });
+  btnCam.addEventListener('click', toggleRec);
+  btnRespawn.addEventListener('click', function () { resetActors(true); toast(GAMES[S.game].reset); });
+  btnMode.addEventListener('click', function () { S.mode === 'game' ? toAnim() : toGame(); });
+  $('btnPlayGame').addEventListener('click', function () { setMenu(false); toGame(); });
+  $('btnPlayAnim').addEventListener('click', function () { setMenu(false); toAnim(); });
   $('btnRestart').addEventListener('click', function () { startGame(); });
-  $('btnToAnim').addEventListener('click', function () { toAnim(); });
+  $('btnToAnim').addEventListener('click', function () { setMenu(false); toAnim(); });
   Array.prototype.forEach.call(doc.querySelectorAll('[data-resume]'), function (b) {
     b.addEventListener('click', function () { setPaused(false); });
   });
   $('btnFull').addEventListener('click', toggleFull);
+  Array.prototype.forEach.call(doc.querySelectorAll('.gcard'), function (c) {
+    c.addEventListener('click', function () { selectGame(c.dataset.game); });
+  });
 
-  function show(node, on) { node.hidden = !on; }
+  function show(node, on) { if (node) node.hidden = !on; }
 
   function toggleFull() {
     var wrap = doc.querySelector('.stage-wrap');
@@ -167,40 +270,49 @@
     else { (doc.exitFullscreen || doc.webkitExitFullscreen || function () {}).call(doc); }
   }
 
-  /* keyboard */
+  /* ------------------------------------------------------------- keyboard */
   var keys = {};
   doc.addEventListener('keydown', function (e) {
     if (e.repeat) { return; }
     var k = e.key.toLowerCase();
     keys[k] = true;
-    if (k === ' ' || e.code === 'Space') { e.preventDefault(); grab(true); $('btnGrip').classList.add('armed'); }
+    if (k === ' ' || e.code === 'Space') { e.preventDefault(); grab(true); btnGrip.classList.add('armed'); }
     if (k === 'p' || k === 'з') { setPaused(!S.paused); }
     if (k === 'c' || k === 'с') { toggleRec(); }
     if (k === 's' || k === 'ы') { toggleSound(); }
     if (k === 'f' || k === 'а') { toggleFull(); }
     if (k === 'r' || k === 'к') { resetActors(true); }
+    if (k === 'escape' || k === 'escape') { setMenu(!menuOpen); }
     if (k === '1') setTod('day');
     if (k === '2') setTod('evening');
     if (k === '3') setTod('night');
-    if (k === 'enter' && !S.started) toGame();
-    if (e.key === 'ArrowUp') { elSpeed.value = Math.min(MAX_SPEED, S.target + 5); readSlider(); }
-    if (e.key === 'ArrowDown') { elSpeed.value = Math.max(0, S.target - 5); readSlider(); }
+    if (k === 'enter' && menuOpen) { setMenu(false); toGame(); }
+    if (e.key === 'ArrowUp') {
+      var sl = (S.game === 'quad') ? elQuadSpeed : elSpeed;
+      sl.value = Math.min(MAX_SPEED, (parseFloat(sl.value) || 0) + 5);
+      (S.game === 'quad') ? readQuadSlider() : readSlider();
+    }
+    if (e.key === 'ArrowDown') {
+      var sl2 = (S.game === 'quad') ? elQuadSpeed : elSpeed;
+      sl2.value = Math.max(0, (parseFloat(sl2.value) || 0) - 5);
+      (S.game === 'quad') ? readQuadSlider() : readSlider();
+    }
   });
   doc.addEventListener('keyup', function (e) {
     var k = e.key.toLowerCase();
     keys[k] = false;
-    if (k === ' ' || e.code === 'Space') { grab(false); $('btnGrip').classList.remove('armed'); }
+    if (k === ' ' || e.code === 'Space') { grab(false); btnGrip.classList.remove('armed'); }
   });
   doc.addEventListener('visibilitychange', function () { if (doc.hidden && S.started) setPaused(true); });
 
   var gripping = false;
   function grab(on) {
     gripping = !!on;
-    if (gripping && S.mode === 'game' && S.grip.actor.mode === 'gone') { /* nothing */ }
   }
 
-  /* ------------------------------------------------------------- camera fx */
+  /* --------------------------------------------------------- камера/съёмка */
   function toggleRec() {
+    if (S.game === 'quad') return;
     S.rec = !S.rec;
     show(tagRec, S.rec);
     $('btnCam').textContent = S.rec ? '■ Стоп' : 'Камера';
@@ -213,7 +325,7 @@
     if (S.mode === 'game') { S.score += 40; toast('+40 кадр'); }
   }
 
-  /* ------------------------------------------------------------- actors */
+  /* -------------------------------------------------------------- actors */
   function handPos() {
     return { x: G.ventX + 64, y: G.roofY - 34 };
   }
@@ -223,12 +335,12 @@
     var h = handPos();
     a.mode = 'fly';
     a.x = h.x - 34; a.y = h.y - 6;
-    a.vx = -(PX_PER_KMH * S.speed) * 0.55 - 260;   /* left, against the direction of travel */
+    a.vx = -(PX_PER_KMH * S.speed) * 0.55 - 260;   /* влево, против хода */
     a.vy = -260 - 320 * (S.speed / MAX_SPEED);
     a.vr = -240 - Math.random() * 260;
     a.rot = 0;
     S.flash = Math.max(S.flash, 0.35);
-    scene.flinch(1);
+    scene.flinch && scene.flinch(1);
     toast('СРЫВАЕТ ВИСЕЛЬНИКА!', true);
     audio.thud();
     if (S.mode === 'game') loseLife(reason || 'viselnik');
@@ -238,13 +350,20 @@
     var a = S.quad.actor;
     if (a.mode !== 'ride') return;
     a.mode = 'fly';
-    a.x = G.quadX - 46; a.y = G.roofY - 190;
-    a.vx = -(PX_PER_KMH * S.speed) * 0.6 - 320;    /* улетает ВЛЕВО */
-    a.vy = -420;
+    if (S.game === 'quad') {
+      /* срывается прямо с деки: подножка ≈ (542, 506) */
+      a.x = 520; a.y = 486;
+      a.vx = -(PX_PER_KMH * S.speed) * 0.6 - 320;   /* улетает ВЛЕВО */
+      a.vy = -420;
+    } else {
+      a.x = G.quadX - 46; a.y = G.roofY - 190;
+      a.vx = -(PX_PER_KMH * S.speed) * 0.6 - 320;
+      a.vy = -420;
+    }
     a.vr = -300 - Math.random() * 200;
     a.rot = 0;
     S.flash = Math.max(S.flash, 0.4);
-    toast('РАЙДЕР УЛЕТЕЛ ВЛЕВО!', true);
+    toast(S.game === 'quad' ? 'РАЙДЕР УЛЕТЕЛ ВЛЕВО!' : 'РАЙДЕР УЛЕТЕЛ ВЛЕВО!', true);
     audio.thud();
     if (S.mode === 'game') loseLife('rayder');
     S.respawn.push({ who: 'quad', t: S.time + (S.mode === 'game' ? 2.6 : 3.4) });
@@ -263,12 +382,10 @@
       if (a.mode !== 'fly') return;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
-      a.vy += 1150 * dt;           /* gravity */
+      a.vy += 1150 * dt;           /* гравитация */
       a.vx *= (1 - 0.25 * dt);
       a.rot += a.vr * dt;
-      if (a.y > G.railY + 60 || a.x < -260) {
-        a.mode = 'gone';
-      }
+      if (a.y > G.railY + 120 || a.x < -300) a.mode = 'gone';
     });
     for (var i = S.respawn.length - 1; i >= 0; i--) {
       if (S.time >= S.respawn[i].t) {
@@ -279,14 +396,14 @@
           if (S.speed >= MAX_SPEED - 3) { S.respawn.push({ who: r.who, t: S.time + 1.2 }); continue; }
           a.mode = (r.who === 'grip' ? 'hold' : 'ride');
           a.rot = 0;
-          if (S.mode === 'anim') toast(r.who === 'grip' ? 'Висельник вернулся на крышу' : 'Райдер снова на квадрике');
+          if (S.mode === 'anim') toast(r.who === 'grip' ? 'Висельник вернулся на крышу' : 'Райдер снова на месте');
         }
         S.gripMeter = Math.max(S.gripMeter, 0.55);
       }
     }
   }
 
-  /* ------------------------------------------------------------- game flow */
+  /* ----------------------------------------------------------- game flow */
   function startGame() {
     S.mode = 'game';
     S.started = true;
@@ -298,25 +415,28 @@
     elSpeed.value = 0; setSliderFill();
     elQuadSpeed.value = 0; setQuadFill();
     tagMode.textContent = 'ИГРА';
-    show(ovStart, false); show(ovOver, false); show(ovPause, false);
+    show(ovMenu, false); show(ovOver, false); show(ovPause, false);
+    menuOpen = false;
     setPaused(false);
     renderLives();
-    $('btnMode').textContent = '→ Анимация';
+    btnMode.textContent = '→ Анимация';
     toast('Газуй, но держись!');
   }
-  function toGame() { show(ovStart, false); startGame(); }
+  function toGame() { show(ovMenu, false); menuOpen = false; startGame(); }
   function toAnim() {
     S.mode = 'anim';
     S.started = true;
     S.over = false;
+    tagMode.textContent = 'АНИМАЦИЯ';
+    btnMode.textContent = '→ Игра';
+    resetActors(true);
+    show(ovMenu, false); show(ovOver, false);
+    menuOpen = false;
     /* в режиме анимации поезд сразу едет: возвращаем ползунок на крейсерскую скорость */
-    if (parseFloat(elSpeed.value) < 1) { elSpeed.value = 120; }
+    if (parseFloat(elSpeed.value) < 1) elSpeed.value = 120;
     S.target = parseFloat(elSpeed.value) || 120;
     setSliderFill();
-    tagMode.textContent = 'АНИМАЦИЯ';
-    $('btnMode').textContent = '→ Игра';
-    resetActors(true);
-    show(ovStart, false); show(ovOver, false);
+    if (S.game === 'quad') { S.quadTarget = S.target; elQuadSpeed.value = S.quadTarget; setQuadFill(); }
     setPaused(false);
     renderLives();
   }
@@ -358,7 +478,6 @@
       var AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) return false;
       this.ctx = new AC();
-      /* white-ish noise buffer, looped */
       var len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), ch = buf.getChannelData(0);
       for (var i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * 0.7;
       this.src = this.ctx.createBufferSource(); this.src.buffer = buf; this.src.loop = true;
@@ -366,7 +485,6 @@
       this.gain = this.ctx.createGain(); this.gain.gain.value = 0;
       this.src.connect(this.lp).connect(this.gain).connect(this.ctx.destination);
       this.src.start();
-      /* low rail rumble */
       this.rumble = this.ctx.createOscillator(); this.rumble.type = 'sawtooth'; this.rumble.frequency.value = 58;
       this.rgain = this.ctx.createGain(); this.rgain.gain.value = 0;
       var rf = this.ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 140;
@@ -414,67 +532,80 @@
   function frame(ts) {
     var dt = last ? Math.min(0.05, (ts - last) / 1000) : 0.016;
     last = ts;
-    if (!S.paused) step(dt);
-    scene.update(S, S.paused ? 0.0001 : dt);
+    if (menuOpen) {
+      /* за меню сцена живёт: медленный проезд на фоне, но панель не трогаем */
+      var real = S.speed;
+      S.speed = 70; S.time += dt; S.worldX += 70 * PX_PER_KMH * dt;
+      scene.update(S, dt);
+      S.speed = real;
+    } else {
+      if (!S.paused) step(dt);
+      scene.update(S, S.paused ? 0.0001 : dt);
+    }
     uiClock += dt;
     if (uiClock > 0.1) { uiClock = 0; paintUI(); }
     requestAnimationFrame(frame);
   }
 
   function step(dt) {
-    if (S.paused) return;                 /* nothing moves while paused */
+    if (S.paused) return;                 /* пока пауза — ничего не двигается */
     S.dt = dt;
     S.time += dt;
 
-    /* --- speed: slider is the throttle, the engine lags behind it --- */
+    /* --- скорость: ползунок — это газ, мотор от него отстаёт --- */
     var follow = S.mode === 'game' ? 0.75 : 4.5;
-    var prevSpeed = S.speed;
     S.speed += (S.target - S.speed) * Math.min(1, follow * dt);
     if (Math.abs(S.target - S.speed) < 0.05) S.speed = S.target;
     var sn = S.speed / MAX_SPEED;
 
-    /* --- BRP DS 450: своя скорость, по умолчанию следует за поездом --- */
-    if (S.quadLink) { S.quadTarget = S.target; elQuadSpeed.value = S.quadTarget; setQuadFill(); }
+    /* --- BRP DS 450: своя скорость (в игре «BRP» это и есть главный газ) --- */
+    if (S.game === 'quad') {
+      S.quadTarget = S.target;
+      elQuadSpeed.value = S.target; setQuadFill();
+    } else if (S.quadLink) {
+      S.quadTarget = S.target; elQuadSpeed.value = S.quadTarget; setQuadFill();
+    }
     S.quadSpeed += (S.quadTarget - S.quadSpeed) * Math.min(1, 3.2 * dt);
     if (Math.abs(S.quadTarget - S.quadSpeed) < 0.05) S.quadSpeed = S.quadTarget;
-    var qn = S.quadSpeed / MAX_SPEED;
 
-    /* scrolling world + wheels */
+    /* --- мир прокручивается --- */
     var scroll = S.speed * PX_PER_KMH;
     S.worldX += scroll * dt;
     S.wheelAngle += scroll * dt * (360 / (2 * Math.PI * (G.wheelR + 4))) * 0.25;
-
-    /* distance in km */
     S.distance += S.speed / 3600 * dt;
 
-    /* --- grip meter: the wind's pull vs. the guy's hands --- */
-    var hold = (S.grip.actor.mode === 'hold');
-    if (hold) {
+    /* --- шкала хвата: у висельника — хват, у райдера — равновесие --- */
+    var hero = GAMES[S.game].hero;
+    var act = S[hero].actor;
+    var attached = (act.mode === 'hold' || act.mode === 'ride');
+    if (attached) {
       var drain, refil;
       if (S.mode === 'game') {
-        /* игра: ветер вырывает хват, SPACE помогает держаться */
-        drain = 0.05 + Math.pow(Math.max(0, sn - 0.25), 2.2) * 1.9;
-        refil = gripping ? 0.62 : 0.02;
+        /* ветер вырывает хват; кнопка «ДЕРЖИСЬ!» (пробел) держит */
+        drain = 0.04 + Math.pow(Math.max(0, sn - 0.3), 2.4) * 1.2;
+        refil = gripping ? 1.5 : 0.02;
       } else {
-        /* анимация: срывает только на максимальной скорости, шкала показывает, как близко к пределу */
+        /* в анимации срывает только на максимуме, а шкала показывает, как близко к пределу */
         drain = sn > 0.88 ? (sn - 0.88) * 6 : 0;
         refil = 0.08;
       }
       S.gripMeter = clamp01(S.gripMeter + (refil - drain) * dt);
-      if (S.mode === 'game' && S.gripMeter <= 0.001) ripGrip();
-      /* предел: на максимальной скорости ветер срывает его с крыши */
-      if (S.speed >= MAX_SPEED - 0.4) ripGrip();
+      if (S.mode === 'game' && S.gripMeter <= 0.001) {
+        if (hero === 'grip') ripGrip(); else ripQuad();
+      }
+      /* предел: на максимальной скорости ветер срывает висельника */
+      if (hero === 'grip' && S.speed >= MAX_SPEED - 0.4) ripGrip();
     } else {
       S.gripMeter = clamp01(S.gripMeter + 0.25 * dt);
     }
 
-    /* --- райдер квадрика: на максимальной скорости (160 км/ч) улетает ВЛЕВО --- */
+    /* --- райдер квадрика: на 160 км/ч его уносит ВЛЕВО --- */
     if (S.quad.actor.mode === 'ride' && S.quadSpeed >= MAX_SPEED - 0.4) {
       ripQuad();
       audio.blow();
     }
 
-    /* --- scoring --- */
+    /* --- очки --- */
     if (S.mode === 'game' && !S.over) {
       var mult = 1 + Math.pow(clamp01((sn - 0.55) / 0.45), 2) * 5;
       var gain = S.speed * dt * 0.9 * mult;
@@ -488,11 +619,11 @@
 
     updateActors(dt);
 
-    /* --- fx decay --- */
+    /* --- затухание эффектов --- */
     S.flash *= Math.pow(0.02, dt);
     if (S.flash < 0.002) S.flash = 0;
 
-    /* auto "photo" flashes while recording */
+    /* автофлеши во время съёмки */
     if (S.rec && Math.sin(S.time * 1.7) > 0.995 && S.flash < 0.05) S.flash = 0.16;
   }
   function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -514,10 +645,10 @@
     elQuadTag.classList.toggle('danger', qDanger);
     show(tagWarn, S.speed >= MAX_SPEED - 10);
     if (!S.paused && audio.on) audio.wind(Math.min(1, S.speed / MAX_SPEED));
-    /* slider mirrors the real speed in the game mode (throttle lag) */
-    if (S.mode === 'game' && doc.activeElement !== elSpeed) {
-      elSpeed.value = S.target;
-      setSliderFill();
+    /* ползунок показывает реальную скорость в режиме игры (мотор отстаёт) */
+    if (S.mode === 'game' && doc.activeElement !== elSpeed && doc.activeElement !== elQuadSpeed) {
+      elSpeed.value = S.target; setSliderFill();
+      elQuadSpeed.value = S.quadTarget; setQuadFill();
     }
   }
 
@@ -526,20 +657,22 @@
   S.quadTarget = parseFloat(elQuadSpeed.value) || 0;
   S.quadSpeed = S.quadTarget;
   setSliderFill(); setQuadFill(); setQuadLinkChip();
+  applyGameUi();
   renderLives();
-  /* a calm idle pose until the user picks a mode */
   S.speed = 0; S.target = 0;
   S.started = false;
-  show(ovStart, true);
+  setMenu(true);
   requestAnimationFrame(frame);
 
-  /* dev/test hook: headless renders drive the scene deterministically */
+  /* dev/test hook: headless-рендеры управляют сценой детерминированно */
   global.Slavagame = {
     S: S, scene: scene, step: step, frame: frame,
     tick: function (dt) { if (!S.paused) step(dt); scene.update(S, S.paused ? 0.0001 : dt); },
     setTod: setTod, setSpeed: function (v) { S.speed = S.target = v; },
     setQuadSpeed: function (v) { S.quadSpeed = S.quadTarget = v; elQuadSpeed.value = v; setQuadFill(); },
+    selectGame: selectGame, setDevice: setDevice, setMenu: setMenu,
     ripGrip: ripGrip, ripQuad: ripQuad, resetActors: resetActors,
-    startGame: startGame, toAnim: toAnim, shoot: shoot, toast: toast
+    startGame: startGame, toAnim: toAnim, shoot: shoot, toast: toast,
+    get sceneApi() { return scene; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

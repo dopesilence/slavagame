@@ -77,6 +77,101 @@
     return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   }
 
+  /* ============================================================ figure rig */
+  /* key-point driven humanoid, drawn in LOCAL coords, faces -x.
+     Root of the local system = the point given by the actor's group transform.
+     Shared by every scene (train roof + the standalone quad game). */
+  var FS = 0.76;   /* figure scale — the rig is authored ~210u tall */
+  function makeFigure(parent) {
+    var g = el('g', null, parent);
+    var inner = el('g', null, g);          /* scaled per actor; the pose lives inside */
+    var legFar = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': 23 }, inner);
+    var legNear = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': 26 }, inner);
+    var tail = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 15 }, inner);   /* coat tail */
+    var torso = el('path', {}, inner);
+    var armFar = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 18 }, inner);
+    var scarf = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 16 }, inner);
+    var headG = el('g', null, inner);
+    /* balaclava (local head space: centre of the skull at 0,0, face toward -x) */
+    el('path', { d: 'M-2 30 C 22 30 34 14 34 -10 C 34 -36 18 -52 -4 -52 C -28 -52 -42 -34 -42 -10 C -42 12 -26 30 -2 30 Z', fill: '#0e1217' }, headG);
+    var knit = el('g', { opacity: 0.45 }, headG);
+    for (var ki = 0; ki < 6; ki++) {
+      el('path', { d: 'M' + (-38 + ki * 13) + ' -30 C ' + (-42 + ki * 13) + ' -10 ' + (-42 + ki * 13) + ' 8 ' + (-38 + ki * 13) + ' 26',
+        stroke: '#232b36', 'stroke-width': 3, fill: 'none' }, knit);
+    }
+    var rim = el('path', { d: 'M-4 -52 C 18 -52 34 -34 34 -10 C 34 10 24 24 8 29', fill: 'none', 'stroke-width': 5, 'stroke-linecap': 'round' }, headG);
+    /* eye slit: skin gap, brow shadow, two eyes looking -x */
+    var slit = el('path', { d: 'M-40 -16 C -32 -26 -12 -26 -4 -16 C -12 -6 -32 -6 -40 -16 Z', fill: '#e8c9a6' }, headG);
+    var eyeL = el('circle', { cx: -30, cy: -16, r: 4.6, fill: '#10161d' }, headG);
+    var eyeR = el('circle', { cx: -14, cy: -16, r: 4.2, fill: '#10161d' }, headG);
+    el('path', { d: 'M-41 -19 C -32 -30 -11 -30 -3 -19', stroke: '#05080c', 'stroke-width': 4.5, fill: 'none' }, headG);
+    el('path', { d: 'M-40 -8 C -30 -3 -12 -3 -4 -8', stroke: '#05080c', 'stroke-width': 3, fill: 'none', opacity: 0.8 }, headG);
+    /* balaclava knot at the back of the skull, blown by the wind */
+    var knot = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 12 }, headG);
+    var acc = el('g', null, inner);
+    return {
+      g: g, inner: inner, legFar: legFar, legNear: legNear, torso: torso, armFar: armFar, armNear: null,
+      tail: tail, scarf: scarf, headG: headG, knot: knot, acc: acc,
+      rim: rim, slit: slit, knit: knit, eyeL: eyeL, eyeR: eyeR, skull: headG.firstChild
+    };
+  }
+  /* add the near arm after the head so it overlaps the torso */
+  function addArm(st) {
+    st.armNear = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 20 }, st.inner);
+    return st;
+  }
+  function paintFigure(st, pal) {
+    st.torso.setAttribute('fill', pal.figure);
+    st.legFar.setAttribute('stroke', pal.figureBack);
+    st.legNear.setAttribute('stroke', pal.figure);
+    st.armFar.setAttribute('stroke', pal.figureBack);
+    if (st.armNear) st.armNear.setAttribute('stroke', pal.figure);
+    st.tail.setAttribute('stroke', pal.figureBack);
+    st.scarf.setAttribute('stroke', pal.figureBack);
+    st.knot.setAttribute('stroke', pal.figure);
+    st.rim.setAttribute('stroke', pal.rim);
+    st.rim.setAttribute('opacity', (pal.rimOp * 0.8).toFixed(2));
+    st.skull.setAttribute('fill', pal.figure);
+    st.slit.setAttribute('fill', pal.skin);
+    Array.prototype.forEach.call(st.knit.childNodes, function (n) { n.setAttribute('stroke', pal.headband); });
+    st.eyeL.setAttribute('fill', pal.band); st.eyeR.setAttribute('fill', pal.band);
+  }
+  /* --------------------------------------------------- figure pose applier */
+  /* pose = { hip, chest, head, headA, kneeF, footF, kneeN, footN, elbowF, handF,
+             elbowN, handN, tail, scarf, knot, acc } */
+  /* groupTransform must already contain the figure scale (FS) and the facing flip */
+  function applyPose(st, pose, groupTransform) {
+    set(st.g, { transform: groupTransform });
+    st.torso.setAttribute('d', ribbon(pose.hip, pose.chest, pose.wHip || 21, pose.wChest || 27));
+    st.legFar.setAttribute('d', flow([pose.hip, pose.kneeF, pose.footF]));
+    st.legNear.setAttribute('d', flow([pose.hip, pose.kneeN, pose.footN]));
+    st.armFar.setAttribute('d', flow([mixp(pose.chest, pose.hip, 0.18), pose.elbowF, pose.handF]));
+    if (st.armNear) st.armNear.setAttribute('d', flow([mixp(pose.chest, pose.hip, 0.26), pose.elbowN, pose.handN]));
+    set(st.headG, { transform: 'translate(' + pose.head.x.toFixed(1) + ',' + pose.head.y.toFixed(1) + ') rotate(' + (pose.headA || 0).toFixed(1) + ')' });
+    st.tail.setAttribute('d', flow(pose.tail));
+    st.scarf.setAttribute('d', flow(pose.scarf));
+    st.knot.setAttribute('d', flow(pose.knot));
+    if (pose.acc) set(st.acc, { transform: pose.acc, opacity: pose.accOp === undefined ? 1 : pose.accOp });
+    else st.acc.setAttribute('opacity', 0);
+  }
+  /* wind helper: cloth streaming toward -x (rear) in local space */
+  function cloth(p, len, amp, t, ph, dir) { return stream(p, dir === undefined ? -1 : dir, len, amp, t, ph, 4); }
+  /* shared pose for a body torn off and flying away */
+  function flyerPose(a, t) {
+    var f1 = Math.sin(t * 11 + a.phase), f2 = Math.cos(t * 12.6 + a.phase);
+    return {
+      hip: P(0, 4), chest: P(-6, -66), wHip: 22, wChest: 28,
+      head: P(-10, -108), headA: f1 * 16,
+      kneeF: P(-40, 26 + f1 * 14), footF: P(-72, 4 + f1 * 26),
+      kneeN: P(-30, 42 - f2 * 12), footN: P(-64, 44 - f2 * 20),
+      elbowF: P(-40, -80 + f2 * 14), handF: P(-66, -104 + f2 * 22),
+      elbowN: P(24, -74 - f1 * 12), handN: P(52, -92 - f1 * 18),
+      tail: cloth(P(-6, -30), 46, 13, t, a.phase, -1),
+      scarf: cloth(P(-12, -84), 58, 15, t, a.phase + 1.2, -1),
+      knot: cloth(P(20, -112), 26, 10, t, a.phase + 2, 1)
+    };
+  }
+
   /* ------------------------------------------------------------ geometry */
   var G = {
     W: SVGW, H: SVGH,
@@ -493,62 +588,6 @@
     /* ============================================================ ACTORS */
     var actors = el('g', { id: 'actors' }, train);
 
-    /* --- humanoid rig: key-point driven, drawn in LOCAL coords, faces -x ---
-       root of the local system = the point given by the actor's group transform. */
-    var FS = 0.76;   /* figure scale — authors work in a ~210u tall local rig */
-      function makeFigure(parent, opts) {
-      opts = opts || {};
-      var g = el('g', null, parent);
-      var inner = el('g', null, g);          /* scaled per actor; pose lives inside */
-      var legFar = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': 23 }, inner);
-      var legNear = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-width': 26 }, inner);
-      var tail = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 15 }, inner);   /* coat tail */
-      var torso = el('path', {}, inner);
-      var armFar = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 18 }, inner);
-      var scarf = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 16 }, inner);
-      var headG = el('g', null, inner);
-      /* balaclava (local head space: centre of the skull at 0,0, face toward -x) */
-      el('path', { d: 'M-2 30 C 22 30 34 14 34 -10 C 34 -36 18 -52 -4 -52 C -28 -52 -42 -34 -42 -10 C -42 12 -26 30 -2 30 Z', fill: '#0e1217' }, headG);
-      var knit = el('g', { opacity: 0.45 }, headG);
-      for (i = 0; i < 6; i++) el('path', { d: 'M' + (-38 + i * 13) + ' -30 C ' + (-42 + i * 13) + ' -10 ' + (-42 + i * 13) + ' 8 ' + (-38 + i * 13) + ' 26', stroke: '#232b36', 'stroke-width': 3, fill: 'none' }, knit);
-      var rim = el('path', { d: 'M-4 -52 C 18 -52 34 -34 34 -10 C 34 10 24 24 8 29', fill: 'none', 'stroke-width': 5, 'stroke-linecap': 'round' }, headG);
-      /* eye slit: skin gap, brow shadow, two eyes looking -x */
-      var slit = el('path', { d: 'M-40 -16 C -32 -26 -12 -26 -4 -16 C -12 -6 -32 -6 -40 -16 Z', fill: '#e8c9a6' }, headG);
-      var eyeL = el('circle', { cx: -30, cy: -16, r: 4.6, fill: '#10161d' }, headG);
-      var eyeR = el('circle', { cx: -14, cy: -16, r: 4.2, fill: '#10161d' }, headG);
-      el('path', { d: 'M-41 -19 C -32 -30 -11 -30 -3 -19', stroke: '#05080c', 'stroke-width': 4.5, fill: 'none' }, headG);
-      el('path', { d: 'M-40 -8 C -30 -3 -12 -3 -4 -8', stroke: '#05080c', 'stroke-width': 3, fill: 'none', opacity: 0.8 }, headG);
-      /* balaclava knot at the back of the skull, blown by the wind */
-      var knot = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 12 }, headG);
-      var acc = el('g', null, inner);
-      return {
-        g: g, inner: inner, legFar: legFar, legNear: legNear, torso: torso, armFar: armFar, armNear: null,
-        tail: tail, scarf: scarf, headG: headG, knot: knot, acc: acc,
-        rim: rim, slit: slit, knit: knit, eyeL: eyeL, eyeR: eyeR, skull: headG.firstChild
-      };
-    }
-    /* add the near arm after the head so it overlaps the torso */
-    function addArm(st) {
-      st.armNear = el('path', { fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 20 }, st.inner);
-      return st;
-    }
-    function paintFigure(st, pal) {
-      st.torso.setAttribute('fill', pal.figure);
-      st.legFar.setAttribute('stroke', pal.figureBack);
-      st.legNear.setAttribute('stroke', pal.figure);
-      st.armFar.setAttribute('stroke', pal.figureBack);
-      if (st.armNear) st.armNear.setAttribute('stroke', pal.figure);
-      st.tail.setAttribute('stroke', pal.figureBack);
-      st.scarf.setAttribute('stroke', pal.figureBack);
-      st.knot.setAttribute('stroke', pal.figure);
-      st.rim.setAttribute('stroke', pal.rim);
-      st.rim.setAttribute('opacity', (pal.rimOp * 0.8).toFixed(2));
-      st.skull.setAttribute('fill', pal.figure);
-      st.slit.setAttribute('fill', pal.skin);
-      Array.prototype.forEach.call(st.knit.childNodes, function (n) { n.setAttribute('stroke', pal.headband); });
-      st.eyeL.setAttribute('fill', pal.band); st.eyeR.setAttribute('fill', pal.band);
-    }
-
     var camGuy = addArm(makeFigure(actors, {}));
     var gripGuy = addArm(makeFigure(actors, {}));
 
@@ -706,26 +745,6 @@
       return api;
     };
 
-    /* --------------------------------------------------- figure pose applier */
-    /* pose = { hip, chest, head, headA, kneeF, footF, kneeN, footN, elbowF, handF,
-               elbowN, handN, tailFrom, tailLen, scarfFrom, scarfLen, knot } */
-    /* groupTransform must already contain the figure scale (FS) and the facing flip */
-    function applyPose(st, pose, groupTransform) {
-      set(st.g, { transform: groupTransform });
-      st.torso.setAttribute('d', ribbon(pose.hip, pose.chest, pose.wHip || 21, pose.wChest || 27));
-      st.legFar.setAttribute('d', flow([pose.hip, pose.kneeF, pose.footF]));
-      st.legNear.setAttribute('d', flow([pose.hip, pose.kneeN, pose.footN]));
-      st.armFar.setAttribute('d', flow([mixp(pose.chest, pose.hip, 0.18), pose.elbowF, pose.handF]));
-      if (st.armNear) st.armNear.setAttribute('d', flow([mixp(pose.chest, pose.hip, 0.26), pose.elbowN, pose.handN]));
-      set(st.headG, { transform: 'translate(' + pose.head.x.toFixed(1) + ',' + pose.head.y.toFixed(1) + ') rotate(' + (pose.headA || 0).toFixed(1) + ')' });
-      st.tail.setAttribute('d', flow(pose.tail));
-      st.scarf.setAttribute('d', flow(pose.scarf));
-      st.knot.setAttribute('d', flow(pose.knot));
-      if (pose.acc) set(st.acc, { transform: pose.acc, opacity: pose.accOp === undefined ? 1 : pose.accOp });
-      else st.acc.setAttribute('opacity', 0);
-    }
-    /* wind helper: cloth streaming toward -x (rear) in local space */
-    function cloth(p, len, amp, t, ph, dir) { return stream(p, dir === undefined ? -1 : dir, len, amp, t, ph, 4); }
 
     /* ---------------------------------------------------------- CAMERAMAN */
     function drawCamGuy(S, sn, t, pal) {
@@ -849,18 +868,7 @@
     /* ---------------------------------------------------------- FLYER */
     function drawFlyer(S, st, a, t) {
       st.g.setAttribute('opacity', 1);
-      var f1 = Math.sin(t * 11 + a.phase), f2 = Math.cos(t * 12.6 + a.phase);
-      var pose = {
-        hip: P(0, 4), chest: P(-6, -66), wHip: 22, wChest: 28,
-        head: P(-10, -108), headA: f1 * 16,
-        kneeF: P(-40, 26 + f1 * 14), footF: P(-72, 4 + f1 * 26),
-        kneeN: P(-30, 42 - f2 * 12), footN: P(-64, 44 - f2 * 20),
-        elbowF: P(-40, -80 + f2 * 14), handF: P(-66, -104 + f2 * 22),
-        elbowN: P(24, -74 - f1 * 12), handN: P(52, -92 - f1 * 18),
-        tail: cloth(P(-6, -30), 46, 13, t, a.phase, -1),
-        scarf: cloth(P(-12, -84), 58, 15, t, a.phase + 1.2, -1),
-        knot: cloth(P(20, -112), 26, 10, t, a.phase + 2, 1)
-      };
+      var pose = flyerPose(a, t);
       applyPose(st, pose, 'translate(' + a.x.toFixed(1) + ',' + a.y.toFixed(1) + ') rotate(' + a.rot.toFixed(1) + ')' +
         ' scale(' + (a.face === 'r' ? -FS : FS) + ',' + FS + ')');
     }
@@ -982,8 +990,371 @@
     return api;
   }
 
+  /* ====================================================== QUAD GAME STAGE */
+  /* Отдельная сцена для игры «BRP DS 450»: квадрик едет ВПРАВО на задних
+     колёсах (wheelie), райдер стоит на деке и смотрит ВПРАВО (по ходу).
+     На максимальной скорости (160 км/ч) его срывает, и ветер уносит ВЛЕВО.
+     Тот же SVG-движок, те же палитры, тот же риг человека. */
+  function createQuadStage(svg) {
+    var rnd = makeRnd(19850607);
+    var QG = {
+      horizon: 462,        /* линия горизонта */
+      groundY: 700,        /* точка контакта заднего колеса с землёй */
+      quadX: 520,          /* x точки контакта */
+      r: 74,               /* радиус колеса (локально) */
+      fw: 252,             /* переднее колесо (локальные координаты) */
+      deck: P(112, -92),   /* подножка, где стоит райдер (локальные координаты) */
+      k: 1.32,             /* общий масштаб квадрика */
+      riderFS: 0.95        /* масштаб рига райдера (локально) */
+    };
+    var RIDGE_SPAN2 = 2600;
+
+    set(svg, { viewBox: '0 0 ' + SVGW + ' ' + SVGH });
+    var defs = el('defs', null, svg);
+
+    /* ---- gradients & filters (префикс q-, чтобы не конфликтовать со сценой поезда) ---- */
+    var sky = el('linearGradient', { id: 'q-sky', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    var skyStops = [
+      el('stop', { offset: '0%', 'stop-color': '#2f80c8' }, sky),
+      el('stop', { offset: '55%', 'stop-color': '#7dbce8' }, sky),
+      el('stop', { offset: '100%', 'stop-color': '#d8eefb' }, sky)
+    ];
+    var sunG = el('radialGradient', { id: 'q-sun' }, defs);
+    el('stop', { offset: '0%', 'stop-color': '#fff7d4', 'stop-opacity': 0.9 }, sunG);
+    el('stop', { offset: '45%', 'stop-color': '#ffe9a8', 'stop-opacity': 0.4 }, sunG);
+    el('stop', { offset: '100%', 'stop-color': '#ffe9a8', 'stop-opacity': 0 }, sunG);
+    var blur1 = el('filter', { id: 'q-b1', x: '-30%', y: '-30%', width: '160%', height: '160%' }, defs);
+    el('feGaussianBlur', { stdDeviation: 4 }, blur1);
+    var blur2 = el('filter', { id: 'q-b2', x: '-40%', y: '-40%', width: '180%', height: '180%' }, defs);
+    el('feGaussianBlur', { stdDeviation: 13 }, blur2);
+    var vigG = el('linearGradient', { id: 'q-vig', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    el('stop', { offset: '0%', 'stop-color': '#000000', 'stop-opacity': 0.24 }, vigG);
+    el('stop', { offset: '36%', 'stop-color': '#000000', 'stop-opacity': 0 }, vigG);
+    el('stop', { offset: '100%', 'stop-color': '#000000', 'stop-opacity': 0.34 }, vigG);
+
+    /* ---- layers ---- */
+    el('rect', { x: 0, y: 0, width: SVGW, height: SVGH, fill: 'url(#q-sky)' }, svg);
+    var L = {};
+    L.celestial = el('g', null, svg);
+    var sunHalo = el('circle', { cx: 1270, cy: 132, r: 200, fill: 'url(#q-sun)' }, L.celestial);
+    var sunDisc = el('circle', { cx: 1270, cy: 132, r: 52, fill: '#fff7d4' }, L.celestial);
+    var moon = el('g', { opacity: 0 }, L.celestial);
+    el('circle', { cx: 336, cy: 118, r: 38, fill: '#e9f0ff' }, moon);
+    el('circle', { cx: 322, cy: 106, r: 7, fill: '#c7d5ef', opacity: 0.75 }, moon);
+    el('circle', { cx: 350, cy: 134, r: 5, fill: '#c7d5ef', opacity: 0.65 }, moon);
+    var stars = el('g', { opacity: 0 }, L.celestial);
+    for (var i = 0; i < 130; i++) {
+      el('circle', {
+        cx: (rnd() * SVGW).toFixed(1), cy: (rnd() * 420).toFixed(1), r: (0.7 + rnd() * 1.9).toFixed(1),
+        fill: '#eaf2ff', opacity: (0.3 + rnd() * 0.7).toFixed(2)
+      }, stars);
+    }
+    L.clouds = el('g', null, svg);
+    L.ridgeFar = el('g', null, svg);
+    L.ridgeMid = el('g', null, svg);
+    L.forest = el('g', null, svg);
+    L.ground = el('g', null, svg);
+    L.quad = el('g', { id: 'quad-stage' }, svg);
+    L.actors = el('g', { id: 'quad-actors' }, svg);
+    L.fore = el('g', null, svg);
+    L.fx = el('g', null, svg);
+
+    /* ---- clouds ---- */
+    var cloudItems = [];
+    for (i = 0; i < 7; i++) {
+      var cg = el('g', null, L.clouds);
+      var cw = 130 + rnd() * 220;
+      el('ellipse', { cx: 0, cy: 0, rx: cw * 0.5, ry: cw * 0.15 }, cg);
+      el('ellipse', { cx: -cw * 0.2, cy: -cw * 0.08, rx: cw * 0.3, ry: cw * 0.17 }, cg);
+      el('ellipse', { cx: cw * 0.14, cy: -cw * 0.1, rx: cw * 0.26, ry: cw * 0.15 }, cg);
+      el('ellipse', { cx: cw * 0.34, cy: -cw * 0.02, rx: cw * 0.18, ry: cw * 0.11 }, cg);
+      cloudItems.push({ n: cg, x: rnd() * 2600, y: 50 + rnd() * 190, s: 0.6 + rnd() * 0.9 });
+    }
+
+    /* ---- ridges ---- */
+    function ridge(h, a1, a2, step) {
+      var d = 'M0 ' + h, x, y;
+      for (x = 0; x <= RIDGE_SPAN2 + 300; x += step) {
+        y = h - (h * 0.22) - (Math.sin(x * 0.0032) * 0.5 + 0.5) * a1 - (Math.sin(x * 0.0091 + 1.4) * 0.5 + 0.5) * a2;
+        d += ' L' + x + ' ' + y.toFixed(1);
+      }
+      d += ' L' + (RIDGE_SPAN2 + 300) + ' ' + h + ' L0 ' + h + ' Z';
+      return d;
+    }
+    var ridgeFar = el('path', { d: ridge(520, 190, 80, 30) }, L.ridgeFar);
+    var ridgeMid = el('path', { d: ridge(486, 140, 66, 26) }, L.ridgeMid);
+
+    /* ---- forest band ---- */
+    var forestItems = [];
+    for (i = 0; i < 26; i++) {
+      var tg = el('g', null, L.forest);
+      var th = 70 + rnd() * 80, tw = 26 + rnd() * 16;
+      el('rect', { x: -4, y: -18, width: 8, height: 20, fill: '#4a3a2c' }, tg);
+      el('path', { d: 'M0 ' + (-th) + ' L' + tw + ' -14 L' + (-tw) + ' -14 Z' }, tg);
+      el('path', { d: 'M0 ' + (-th * 0.78) + ' L' + (tw * 0.86) + ' -44 L' + (-tw * 0.86) + ' -44 Z' }, tg);
+      forestItems.push({ n: tg, x: (i / 26) * 2400 + (rnd() - 0.5) * 70, y: QG.horizon + 16 + rnd() * 10, s: 0.7 + rnd() * 0.8 });
+    }
+
+    /* ---- ground: field, dirt track, foreground grass ---- */
+    var field = el('rect', { x: -100, y: QG.horizon, width: SVGW + 200, height: SVGH - QG.horizon, fill: '#9dc47f' }, L.ground);
+    var fieldDark = el('rect', { x: -100, y: QG.groundY - 90, width: SVGW + 200, height: SVGH }, L.ground);
+    var verge = el('rect', { x: -100, y: QG.groundY - 26, width: SVGW + 200, height: 30, fill: '#7fae64' }, L.ground);
+    var track = el('rect', { x: -100, y: QG.groundY + 2, width: SVGW + 200, height: 132, fill: '#a49a8c' }, L.ground);
+    var trackEdge = el('rect', { x: -100, y: QG.groundY + 2, width: SVGW + 200, height: 8, fill: '#c3ccd2' }, L.ground);
+    var dashes = el('g', null, L.ground);
+    var dashItems = [];
+    for (i = 0; i < 16; i++) {
+      var dg = el('g', null, dashes);
+      el('rect', { x: -60, y: 0, width: 120, height: 9, rx: 4 }, dg);
+      dashItems.push({ n: dg, x: i * 180, y: QG.groundY + 58, s: 1 });
+    }
+
+    /* ---- foreground grass (blurred, fast) ---- */
+    L.fore.setAttribute('filter', 'url(#q-b2)');
+    var foreItems = [];
+    for (i = 0; i < 18; i++) {
+      var fgg = el('g', null, L.fore);
+      el('path', { d: 'M-92 10 C-74 -28 -40 -44 -4 -46 C 34 -48 68 -30 92 10 Z' }, fgg);
+      el('path', { d: 'M-20 -42 C-26 -62 -20 -76 -8 -88 M16 -44 C14 -66 22 -80 36 -90', fill: 'none', 'stroke-width': 9, 'stroke-linecap': 'round' }, fgg);
+      foreItems.push({ n: fgg, x: i * 220, y: SVGH + 18, s: 0.9 + rnd() * 0.6 });
+    }
+
+    /* ---- the quad ---- */
+    var quadG = el('g', null, L.quad);
+    var quadShadow = el('ellipse', { cx: 0, cy: 0, rx: 230, ry: 20, fill: '#1d2a31', opacity: 0.3, filter: 'url(#q-b1)' }, quadG);
+    var quadTurn = el('g', null, quadG);
+    var dustG = el('g', { filter: 'url(#q-b1)' }, L.quad);
+    quadG.insertBefore(dustG, quadShadow);
+
+    function quadWheel(cx, far) {
+      var wg = el('g', { transform: 'translate(' + cx + ',' + (-QG.r + (far ? -10 : 0)) + ')' }, quadTurn);
+      var R = QG.r - (far ? 5 : 0);
+      el('circle', { r: R, fill: far ? '#0a0e12' : '#101418' }, wg);
+      el('circle', { r: R - 7, fill: far ? '#12181e' : '#1c232b' }, wg);
+      if (far) {
+        el('circle', { r: R * 0.3, fill: '#7c1f10' }, wg);
+        return null;
+      }
+      var sp = el('g', null, wg);
+      for (var k = 0; k < 12; k++) {
+        el('path', { d: 'M0 ' + (-R + 3) + ' L0 ' + (-R + 26), stroke: '#2e3742', 'stroke-width': 12, transform: 'rotate(' + (k * 30) + ')' }, sp);
+      }
+      el('circle', { r: R * 0.42, fill: '#d8351d' }, sp);
+      el('circle', { r: R * 0.38, fill: '#f0e6d8', opacity: 0.15 }, sp);
+      el('circle', { r: R * 0.15, fill: '#161c22' }, sp);
+      return sp;
+    }
+    quadWheel(QG.fw, true); quadWheel(0, true);           /* дальние колёса */
+    var qWheelR = quadWheel(0, false), qWheelF = quadWheel(QG.fw, false);
+
+    var qShell = el('g', null, quadTurn);
+    /* заднее крыло — плотно обходит заднее колесо */
+    el('path', { d: 'M-74 -106 C-66 -148 -26 -164 18 -158 L34 -118 C-10 -124 -46 -116 -74 -106 Z', fill: '#d8351d' }, qShell);
+    /* сиденье */
+    el('path', { d: 'M-36 -140 L-40 -192 C-36 -208 -14 -212 16 -210 L70 -202 L78 -140 Z', fill: '#15191f' }, qShell);
+    el('path', { d: 'M-40 -192 C-16 -202 38 -204 72 -196 L72 -186 C34 -194 -12 -192 -38 -182 Z', fill: '#0f1318' }, qShell);
+    /* бак / корпус */
+    el('path', { d: 'M74 -136 C84 -186 132 -210 196 -206 C246 -203 278 -182 290 -148 L284 -102 L82 -102 Z', fill: '#d8351d' }, qShell);
+    el('path', { d: 'M82 -102 L284 -102 L290 -82 C238 -72 138 -72 86 -82 Z', fill: '#a82a18' }, qShell);
+    /* рама и подножка */
+    el('path', { d: 'M70 -106 L146 -102 L146 -78 L72 -82 Z', fill: '#22282f' }, qShell);
+    el('path', { d: 'M100 -106 L142 -103 L142 -84 L100 -86 Z', fill: '#171c22' }, qShell);
+    /* переднее крыло — обходит переднее колесо */
+    el('path', { d: 'M180 -98 C188 -140 232 -158 276 -146 L296 -112 L196 -84 Z', fill: '#d8351d' }, qShell);
+    /* руль */
+    el('path', { d: 'M258 -184 L272 -218 M258 -184 L238 -214 M258 -184 L266 -142', stroke: '#39424d', 'stroke-width': 18, fill: 'none', 'stroke-linecap': 'round' }, qShell);
+    el('rect', { x: 268, y: -236, width: 62, height: 26, rx: 13, fill: '#0f1318', transform: 'rotate(-18 268 -223)' }, qShell);
+    el('rect', { x: 188, y: -232, width: 54, height: 24, rx: 12, fill: '#0f1318', transform: 'rotate(18 188 -220)' }, qShell);
+    /* фара */
+    el('path', { d: 'M292 -138 L340 -126 L334 -100 L288 -108 Z', fill: '#fff6d2' }, qShell);
+    var qBadge = el('text', {
+      x: 150, y: -128, 'font-family': "'DejaVu Sans', sans-serif", 'font-size': 26, 'font-weight': 'bold',
+      fill: '#fff2e6', 'letter-spacing': '1'
+    }, qShell);
+    qBadge.textContent = 'DS 450';
+
+    /* ---- dust from the rear tyre ---- */
+    var dust = [];
+    for (i = 0; i < 8; i++) {
+      dust.push({
+        n: el('circle', { r: 26, fill: '#cbbfa6', opacity: 0 }, dustG),
+        ph: rnd(), life: rnd()
+      });
+    }
+
+    /* ---- the rider ---- */
+    var rider = addArm(makeFigure(L.actors, {}));
+
+    /* ---- speed lines ---- */
+    var linesG = el('g', null, L.fx);
+    var lines = [];
+    for (i = 0; i < 30; i++) {
+      lines.push({
+        n: el('rect', { x: 0, y: 0, width: 80, height: 3, rx: 1.5, fill: '#fff', opacity: 0.25 }, linesG),
+        x: rnd() * SVGW, y: rnd() * SVGH, s: 0.5 + rnd() * 1.8, ph: rnd()
+      });
+    }
+    var vig = el('rect', { x: 0, y: 0, width: SVGW, height: SVGH, fill: 'url(#q-vig)', 'pointer-events': 'none' }, svg);
+    var flash = el('rect', { x: 0, y: 0, width: SVGW, height: SVGH, fill: '#fff', opacity: 0, 'pointer-events': 'none' }, svg);
+
+    /* =============================================================== API */
+    var api = {
+      svg: svg, G: QG, PALETTE: PALETTE, pal: PALETTE.day,
+      nodes: { quadGuy: rider, flash: flash },
+      kind: 'quad'
+    };
+
+    api.applyPalette = function (pal) {
+      api.pal = pal;
+      skyStops[0].setAttribute('stop-color', pal.skyTop);
+      skyStops[1].setAttribute('stop-color', pal.skyMid);
+      skyStops[2].setAttribute('stop-color', pal.skyBot);
+      set(sunDisc, { cx: pal.sunX, cy: pal.sunY, r: pal.sunR, fill: pal.sun, opacity: pal.sunOp });
+      set(sunHalo, { cx: pal.sunX, cy: pal.sunY, opacity: pal.sunOp });
+      set(moon, { opacity: pal.moonOp });
+      stars.setAttribute('opacity', pal.starOp);
+      Array.prototype.forEach.call(L.clouds.childNodes, function (n) { set(n, { fill: pal.cloud, opacity: pal.cloudOp }); });
+      set(ridgeFar, { fill: pal.ridgeFar });
+      set(ridgeMid, { fill: pal.ridgeMid });
+      Array.prototype.forEach.call(L.forest.childNodes, function (n) {
+        set(n, { fill: pal.tree });
+        Array.prototype.forEach.call(n.childNodes, function (c) { if (c.hasAttribute('height')) c.setAttribute('fill', pal.trunk); });
+      });
+      set(field, { fill: pal.field });
+      set(fieldDark, { fill: pal.ground });
+      set(verge, { fill: pal.groundDark });
+      set(track, { fill: pal.ballast });
+      set(trackEdge, { fill: pal.rail });
+      Array.prototype.forEach.call(dashes.childNodes, function (n) { set(n, { fill: pal.rail, opacity: 0.55 }); });
+      Array.prototype.forEach.call(L.fore.childNodes, function (n) {
+        set(n, { fill: pal.groundDark });
+        Array.prototype.forEach.call(n.childNodes, function (c) {
+          if (c.hasAttribute('stroke-width')) c.setAttribute('stroke', pal.groundDark);
+        });
+      });
+      Array.prototype.forEach.call(qShell.childNodes, function (n, k) {
+        if (k < 6) n.setAttribute('fill', pal.headlight > 0.5 ? '#a82a18' : '#d8351d');
+      });
+      set(quadShadow, { fill: pal.shadow, opacity: pal.shadowOp });
+      set(qBadge, { fill: pal.headlight > 0.5 ? '#ffd9c4' : '#fff2e6' });
+      paintFigure(rider, pal);
+      var root = global.document && global.document.documentElement;
+      if (root) for (var uk in pal.ui) root.style.setProperty('--ui-' + uk, pal.ui[uk]);
+      return api;
+    };
+
+    /* ---- the wheelie angle: the faster we go, the higher the nose ---- */
+    function wheelieAngle(sn, t) {
+      return lerp(4, 44, Math.pow(clamp(sn, 0, 1), 1.35)) + Math.sin(t * 3.1) * 0.8;
+    }
+
+    api.update = function (S, dt) {
+      var pal = api.pal, t = S.time;
+      var sn = clamp(S.speed / S.maxSpeed, 0, 1.3);
+      var off = S.worldX;
+
+      /* --- scroll the world --- */
+      var hf = -((off * 0.08) % RIDGE_SPAN2), hm = -((off * 0.16) % RIDGE_SPAN2);
+      set(ridgeFar, { transform: 'translate(' + hf.toFixed(1) + ',0)' });
+      set(ridgeMid, { transform: 'translate(' + hm.toFixed(1) + ',0)' });
+      for (var i = 0; i < cloudItems.length; i++) {
+        var ci = cloudItems[i], cx = ci.x - off * 0.05;
+        cx = ((cx % 2600) + 2600) % 2600; if (cx > 2500) cx -= 2600;
+        set(ci.n, { transform: 'translate(' + cx.toFixed(1) + ',' + ci.y + ') scale(' + ci.s.toFixed(2) + ')' });
+      }
+      for (i = 0; i < forestItems.length; i++) {
+        var fi = forestItems[i], fx = fi.x - off * 0.42;
+        fx = ((fx % 2400) + 2400) % 2400; if (fx > 2330) fx -= 2400;
+        set(fi.n, { transform: 'translate(' + fx.toFixed(1) + ',' + fi.y + ') scale(' + fi.s.toFixed(2) + ')' });
+      }
+      for (i = 0; i < dashItems.length; i++) {
+        var di = dashItems[i], dx = di.x - off * 1.05;
+        dx = ((dx % 2880) + 2880) % 2880; if (dx > 2800) dx -= 2880;
+        set(di.n, { transform: 'translate(' + dx.toFixed(1) + ',' + di.y + ')' });
+      }
+      for (i = 0; i < foreItems.length; i++) {
+        var qi = foreItems[i], qx = qi.x - off * 2.1;
+        qx = ((qx % 3960) + 3960) % 3960; if (qx > 3800) qx -= 3960;
+        set(qi.n, { transform: 'translate(' + (qx - 120).toFixed(1) + ',' + qi.y + ') scale(' + qi.s.toFixed(2) + ',' + (qi.s * 1.25).toFixed(2) + ')' });
+      }
+
+      /* --- the quad --- */
+      var ang = wheelieAngle(sn, t);
+      var a = S.quad.actor;
+      var riding = a.mode === 'ride';
+      set(quadG, { transform: 'translate(' + QG.quadX + ',' + QG.groundY + ') scale(' + QG.k + ')' });
+      set(quadTurn, { transform: 'rotate(' + (-ang).toFixed(2) + ')' });
+      set(quadShadow, { transform: 'translate(60,4) scale(' + (riding ? 1 : 0.7) + ')' });
+      var spin = ((S.wheelAngle * 0.9) + S.speed * 7) % 360;
+      if (qWheelR) set(qWheelR, { transform: 'rotate(' + spin.toFixed(1) + ')' });
+      if (qWheelF) set(qWheelF, { transform: 'rotate(' + spin.toFixed(1) + ')' });
+
+      /* --- dust --- */
+      for (i = 0; i < dust.length; i++) {
+        var du = dust[i];
+        var life = ((t * (0.8 + sn * 2.2) + du.ph) % 1);
+        var dx2 = -life * (90 + sn * 260) - 10;
+        var dy2 = -life * (40 + sn * 90) + 6;
+        set(du.n, {
+          cx: dx2.toFixed(1), cy: dy2.toFixed(1), r: (20 + life * (70 + sn * 80)).toFixed(1),
+          opacity: ((1 - life) * (0.08 + sn * 0.42)).toFixed(2)
+        });
+      }
+
+      /* --- the rider on the deck --- */
+      if (a.mode === 'fly') {
+        rider.g.setAttribute('opacity', 1);
+        applyPose(rider, flyerPose(a, t),
+          'translate(' + a.x.toFixed(1) + ',' + a.y.toFixed(1) + ') rotate(' + a.rot.toFixed(1) + ') scale(' +
+          (a.face === 'r' ? -FS : FS) + ',' + FS + ')');
+      } else if (a.mode === 'gone') {
+        rider.g.setAttribute('opacity', 0);
+      } else {
+        rider.g.setAttribute('opacity', 1);
+        var rad = -ang * Math.PI / 180;
+        var px = QG.deck.x, py = QG.deck.y;
+        var rx = px * Math.cos(rad) - py * Math.sin(rad);
+        var ry = px * Math.sin(rad) + py * Math.cos(rad);
+        var dx = QG.quadX + rx * QG.k, dy = QG.groundY + ry * QG.k;
+        var sway = Math.sin(t * (4.4 + sn * 7)) * (2 + sn * 7);
+        var bend = lerp(0, 14, sn) + sway * 0.35;
+        var pose = {
+          hip: P(0, -78), chest: P(-6 - bend, -152), wHip: 22, wChest: 28,
+          head: P(-10 - bend * 1.2, -188), headA: 4 - bend * 0.4 + sway * 0.4,
+          kneeF: P(-22, -42), footF: P(-30, -2),
+          kneeN: P(20, -44), footN: P(28, -2),
+          elbowF: P(-44, -150 + sway), handF: P(-74, -158 + sway * 1.6),
+          elbowN: P(34, -148), handN: P(68, -156 - sway),
+          tail: cloth(P(4, -86), 28 + sn * 54, 9 + sn * 20, t, 0.7, 1),
+          scarf: cloth(P(14, -150), 34 + sn * 70, 10 + sn * 22, t, 2.2, 1),
+          knot: cloth(P(26, -184), 13 + sn * 28, 7 + sn * 15, t, 1.6, 1)
+        };
+        applyPose(rider, pose, 'translate(' + dx.toFixed(1) + ',' + dy.toFixed(1) + ') rotate(' + (-ang * 0.55).toFixed(1) +
+          ') scale(' + (-QG.riderFS * QG.k).toFixed(3) + ',' + (QG.riderFS * QG.k).toFixed(3) + ') rotate(' + (sway * 0.4).toFixed(1) + ')');
+      }
+
+      /* --- speed lines --- */
+      linesG.setAttribute('opacity', (0.05 + sn * 0.55).toFixed(2));
+      for (i = 0; i < lines.length; i++) {
+        var l = lines[i];
+        l.x -= (300 + sn * 3000) * l.s * dt;
+        if (l.x < -360) { l.x = SVGW + rnd() * 400; l.y = rnd() * SVGH; l.ph = rnd(); }
+        set(l.n, {
+          x: l.x.toFixed(1), y: l.y.toFixed(1), width: (30 + sn * 280 * l.s).toFixed(1),
+          opacity: ((0.1 + sn * 0.5) * (0.35 + l.ph * 0.65)).toFixed(2),
+          fill: l.ph > 0.72 ? pal.rim : '#ffffff', height: (1.6 + l.ph * 2.8).toFixed(1)
+        });
+      }
+      flash.setAttribute('opacity', clamp(S.flash, 0, 1).toFixed(3));
+      return api;
+    };
+
+    return api;
+  }
+
   global.SlavagameScene = {
-    createStage: createStage, G: G, PALETTE: PALETTE, SVGW: SVGW, SVGH: SVGH,
+    createStage: createStage, createQuadStage: createQuadStage,
+    G: G, PALETTE: PALETTE, SVGW: SVGW, SVGH: SVGH,
     el: el, set: set, flow: flow, ribbon: ribbon
   };
 })(typeof window !== 'undefined' ? window : globalThis);
