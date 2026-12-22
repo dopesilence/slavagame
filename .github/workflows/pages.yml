@@ -30,29 +30,24 @@ jobs:
         env:
           T: ${{ github.token }}
         run: |
-          api() { curl -s -w "\n[%{http_code}]\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "$@"; }
+          api() { curl -s -w "\n[HTTP %{http_code}]\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "$@"; }
           {
-            echo "### repo"
-            api https://api.github.com/repos/${{ github.repository }}
+            echo "### token permissions (whoami)"
+            api https://api.github.com/user
             echo "### GET pages"
             api https://api.github.com/repos/${{ github.repository }}/pages
             echo "### POST pages source"
             api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"source":{"branch":"main","path":"/"}}'
             echo "### POST pages build_type"
             api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"build_type":"workflow"}'
+            echo "### GET pages health"
+            api https://api.github.com/repos/${{ github.repository }}/pages/health
           } > diag.txt 2>&1
-          # publish the diagnostics as check-run annotations (logs are not reachable here)
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import re
-          txt = open('diag.txt').read()
-          for line in txt.splitlines():
-              line = line.strip()
-              if line:
-                  print('msg=' + line.replace('%', '%%').replace('\r', ''))
-          PY
-          while IFS= read -r line; do
-            echo "::notice title=diag::${line//'%'/'%25'}"
-          done < diag.txt
+          echo "::notice title=diag-b64::$(base64 -w0 diag.txt)"
+          echo "### diagnostics" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat diag.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Configure Pages
         id: pages
