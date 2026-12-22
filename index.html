@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>САПСАН: КРЫША — 2D векторная анимация / игра</title>
+<meta name="description" content="Интерактивная 2D векторная анимация: скоростной поезд «Сапсан» едет вправо, на крыше — два человека в чёрном в вязаных балаклавах (один снимает на камеру, второй держится за крышу) и квадроцикл BRP DS 450 на задних колёсах. Ползунок скорости, время суток, пауза.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ============================== STAGE ============================== -->
+  <main class="stage-wrap">
+    <svg id="stage" class="stage" role="img"
+         aria-label="Векторная анимация: поезд Сапсан едет вправо, на крыше два человека в балаклавах и квадроцикл BRP DS 450"></svg>
+
+    <!-- corner controls -->
+    <div class="corner corner-tl">
+      <div class="hud">
+        <div class="hud-row">
+          <span class="hud-k">Скорость</span>
+          <span class="hud-v" id="hudSpeed">0</span><span class="hud-u">км/ч</span>
+        </div>
+        <div class="grip" title="Захват: сколько сил осталось у висельника">
+          <span class="grip-k">ХВАТ</span>
+          <span class="grip-bar"><i id="gripFill"></i></span>
+        </div>
+      </div>
+      <div class="tags">
+        <span class="tag" id="tagMode">АНИМАЦИЯ</span>
+        <span class="tag tag-rec" id="tagRec" hidden>● REC</span>
+        <span class="tag tag-warn" id="tagWarn" hidden>МАКСИМУМ</span>
+      </div>
+    </div>
+
+    <div class="corner corner-tr">
+      <!-- ПАУЗА в углу экрана -->
+      <button id="btnPause" class="icon-btn icon-btn-lg" type="button"
+              aria-label="Пауза" aria-pressed="false" title="Пауза / продолжить (P)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path id="icPause" d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>
+      </button>
+      <button id="btnSound" class="icon-btn" type="button" aria-label="Звук" aria-pressed="false" title="Ветер (S)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M17 8c1.6 1.4 1.6 6.6 0 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btnFull" class="icon-btn" type="button" aria-label="Полный экран" title="Полный экран (F)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M15 4h5v5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <!-- score -->
+    <div class="corner corner-score">
+      <div class="score"><b id="hudScore">0</b><span>очков</span></div>
+      <div class="score-meta"><span id="hudDist">0.00 км</span> · <span id="hudBest">рекорд 0</span></div>
+      <div class="lives" id="hudLives" aria-label="Жизни"></div>
+    </div>
+
+    <!-- overlays -->
+    <div class="overlay" id="overlayStart">
+      <div class="card">
+        <p class="kicker">2D векторная анимация · SVG · без изображений</p>
+        <h1>САПСАН<span>:</span> КРЫША</h1>
+        <p class="lead">Поезд мчится <b>вправо</b>. На крыше — два человека во всём чёрном
+          в вязаных балаклавах с прорезью для глаз, оба смотрят <b>влево</b>, против хода:
+          один сидит и снимает на камеру, второй держится за крышевой дефлектор.
+          Рядом — квадроцикл <b>BRP DS&nbsp;450</b> на задних колёсах, райдер стоит и смотрит <b>вправо</b>.
+          На максимальной скорости <b>160 км/ч</b> обоих срывает и они улетают влево.</p>
+        <div class="card-actions">
+          <button class="btn btn-primary" id="btnPlayGame" type="button">▶ Играть</button>
+          <button class="btn" id="btnPlayAnim" type="button">Смотреть анимацию</button>
+        </div>
+        <ul class="keys">
+          <li><kbd>Space</kbd> / <kbd>ДЕРЖИСЬ</kbd> — вцепиться в крышу</li>
+          <li><kbd>↑↓</kbd> или ползунок — скорость поезда</li>
+          <li>второй ползунок — скорость BRP&nbsp;DS&nbsp;450 (срывает райдера на 160)</li>
+          <li><kbd>P</kbd> — пауза · <kbd>C</kbd> — камера · <kbd>S</kbd> — звук</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlayPause" hidden>
+      <div class="card card-sm">
+        <h2>Пауза</h2>
+        <p class="lead">Анимация остановлена. Всё ещё можно менять скорость и время суток.</p>
+        <button class="btn btn-primary" data-resume type="button">▶ Продолжить</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlayOver" hidden>
+      <div class="card card-sm">
+        <h2 id="overTitle">Оба улетели</h2>
+        <p class="lead" id="overText">Слишком быстро.</p>
+        <div class="over-stats" id="overStats"></div>
+        <div class="card-actions">
+          <button class="btn btn-primary" id="btnRestart" type="button">↻ Ещё раз</button>
+          <button class="btn" id="btnToAnim" type="button">Режим анимации</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============================== PANEL ============================== -->
+  <footer class="panel" id="panel">
+    <div class="panel-inner">
+
+      <div class="ctl ctl-speed">
+        <div class="ctl-head">
+          <label class="ctl-label" for="speed">Скорость поезда</label>
+          <output class="ctl-out" id="speedOut" for="speed">0<i>км/ч</i></output>
+        </div>
+        <input class="slider" type="range" id="speed" min="0" max="160" step="1" value="120"
+               aria-label="Скорость поезда в километрах в час">
+        <div class="ticks" aria-hidden="true">
+          <span>0</span><span>40</span><span>80</span><span>120</span><span class="tick-red">160 ⚠</span>
+        </div>
+      </div>
+
+      <div class="ctl ctl-quad">
+        <div class="ctl-head">
+          <label class="ctl-label" for="quadSpeed">Скорость BRP&nbsp;DS&nbsp;450</label>
+          <output class="ctl-out ctl-out-sub" id="quadSpeedOut" for="quadSpeed">0<i>км/ч</i></output>
+        </div>
+        <input class="slider slider-sub" type="range" id="quadSpeed" min="0" max="160" step="1" value="120"
+               aria-label="Скорость BRP DS 450 в километрах в час">
+        <div class="sub-ctl">
+          <button class="link-chip" id="btnQuadLink" type="button" aria-pressed="true"
+                  title="Держать скорость квадрика синхронно со скоростью поезда">⟳ следом за поездом</button>
+          <span class="sub-tag" id="quadTag">улетит на 160</span>
+        </div>
+      </div>
+
+      <div class="ctl ctl-time">
+        <label class="ctl-label" for="tod">Время суток</label>
+        <select class="select" id="tod">
+          <option value="day" selected>День</option>
+          <option value="evening">Вечер</option>
+          <option value="night">Ночь</option>
+        </select>
+        <div class="tod-dots" role="group" aria-label="Быстрое переключение">
+          <button class="dot" data-tod="day" type="button" title="День">☀</button>
+          <button class="dot" data-tod="evening" type="button" title="Вечер">☾</button>
+          <button class="dot" data-tod="night" type="button" title="Ночь">★</button>
+        </div>
+      </div>
+
+      <div class="ctl ctl-actions">
+        <button class="btn btn-grip" id="btnGrip" type="button">ДЕРЖИСЬ!</button>
+        <button class="btn" id="btnCam" type="button">Камера</button>
+        <button class="btn" id="btnRespawn" type="button">На крышу</button>
+        <button class="btn btn-ghost" id="btnMode" type="button">→ Игра</button>
+      </div>
+
+    </div>
+  </footer>
+</div>
+
+<script src="assets/scene.js"></script>
+<script src="assets/game.js"></script>
+</body>
+</html>
