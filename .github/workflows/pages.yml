@@ -24,6 +24,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Diagnostics
+        id: diag
+        continue-on-error: true
+        env:
+          T: ${{ github.token }}
+        run: |
+          echo "--- repo ---"
+          curl -s -D- -o /dev/null -H "Authorization: Bearer $T" https://api.github.com/repos/${{ github.repository }} | grep -i "x-oauth\|x-accepted\|HTTP/"
+          echo "--- GET pages ---"
+          curl -s -D- -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" https://api.github.com/repos/${{ github.repository }}/pages | head -20
+          echo "--- POST pages (build_type=workflow) ---"
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" \
+            https://api.github.com/repos/${{ github.repository }}/pages -d '{"build_type":"workflow"}' | head -10
+          echo "--- POST pages (source branch) ---"
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" \
+            https://api.github.com/repos/${{ github.repository }}/pages -d '{"source":{"branch":"main","path":"/"}}' | head -10
+
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v5
