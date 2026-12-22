@@ -24,7 +24,7 @@ jobs:
 
       - name: Prepare site folder
         run: |
-          rm -rf .github README.md
+          rm -rf .github README.md .gitignore
           touch .nojekyll
           ls -la
 
