@@ -24,36 +24,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Diagnostics
-        id: diag
+      # переводим площадку на сборку из Actions (один раз; если запрещено — деплой продолжится)
+      - name: Switch build type to workflow
         continue-on-error: true
         env:
           T: ${{ github.token }}
         run: |
-          api() { curl -s -w "\n[HTTP %{http_code}]\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "$@"; }
-          {
-            echo "### token permissions (whoami)"
-            api https://api.github.com/user
-            echo "### GET pages"
-            api https://api.github.com/repos/${{ github.repository }}/pages
-            echo "### POST pages source"
-            api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"source":{"branch":"main","path":"/"}}'
-            echo "### POST pages build_type"
-            api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"build_type":"workflow"}'
-            echo "### GET pages health"
-            api https://api.github.com/repos/${{ github.repository }}/pages/health
-          } > diag.txt 2>&1
-          echo "::notice title=diag-b64::$(base64 -w0 diag.txt)"
-          echo "### diagnostics" >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          cat diag.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          curl -s -X PUT -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages \
+            -d '{"build_type":"workflow","source":{"branch":"main","path":"/"}}' | head -c 400
 
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
