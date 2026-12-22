@@ -30,16 +30,29 @@ jobs:
         env:
           T: ${{ github.token }}
         run: |
-          echo "--- repo ---"
-          curl -s -D- -o /dev/null -H "Authorization: Bearer $T" https://api.github.com/repos/${{ github.repository }} | grep -i "x-oauth\|x-accepted\|HTTP/"
-          echo "--- GET pages ---"
-          curl -s -D- -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" https://api.github.com/repos/${{ github.repository }}/pages | head -20
-          echo "--- POST pages (build_type=workflow) ---"
-          curl -s -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" \
-            https://api.github.com/repos/${{ github.repository }}/pages -d '{"build_type":"workflow"}' | head -10
-          echo "--- POST pages (source branch) ---"
-          curl -s -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" \
-            https://api.github.com/repos/${{ github.repository }}/pages -d '{"source":{"branch":"main","path":"/"}}' | head -10
+          api() { curl -s -w "\n[%{http_code}]\n" -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" "$@"; }
+          {
+            echo "### repo"
+            api https://api.github.com/repos/${{ github.repository }}
+            echo "### GET pages"
+            api https://api.github.com/repos/${{ github.repository }}/pages
+            echo "### POST pages source"
+            api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"source":{"branch":"main","path":"/"}}'
+            echo "### POST pages build_type"
+            api -X POST -H "Content-Type: application/json" https://api.github.com/repos/${{ github.repository }}/pages -d '{"build_type":"workflow"}'
+          } > diag.txt 2>&1
+          # publish the diagnostics as check-run annotations (logs are not reachable here)
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re
+          txt = open('diag.txt').read()
+          for line in txt.splitlines():
+              line = line.strip()
+              if line:
+                  print('msg=' + line.replace('%', '%%').replace('\r', ''))
+          PY
+          while IFS= read -r line; do
+            echo "::notice title=diag::${line//'%'/'%25'}"
+          done < diag.txt
 
       - name: Configure Pages
         id: pages
